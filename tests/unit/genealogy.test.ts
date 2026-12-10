@@ -75,6 +75,39 @@ describe("Gia phả", () => {
       view.lines.length,
     );
   });
+  it("tô màu theo nhánh, đánh dấu dâu rể và đặt con dưới cha mẹ", () => {
+    const view = layoutFamily(
+      demo.people,
+      demo.edges,
+      demo.participants,
+      false,
+    );
+    const box = (n: number) => view.boxes.find((b) => b.id === "demo-" + n)!;
+    expect(view.lineages.map((item) => item.label)).toEqual([
+      "Nhánh Nguyễn Đức Lâm",
+      "Nhánh Nguyễn Đức Phúc",
+      "Nhánh Nguyễn Thị Thanh",
+    ]);
+    // Children of a daughter stay in her branch, not their father's.
+    expect(box(15).tone).toBe(box(4).tone);
+    expect(box(4).tone).not.toBe(box(2).tone);
+    expect(box(0).tone).toBe(0);
+    expect(box(5).inLaw).toBe(true);
+    expect(box(7).inLaw).toBe(true);
+    expect(box(2).inLaw).toBe(false);
+    expect(box(1).inLaw).toBe(false);
+    // A couple shares a row and its children sit below, between the parents.
+    expect(box(2).y).toBe(box(5).y);
+    const centre = (n: number) => box(n).x + box(n).width / 2;
+    const kids = [8, 9, 10].map(centre);
+    const parents = (centre(2) + centre(5)) / 2;
+    expect(parents).toBeGreaterThan(Math.min(...kids));
+    expect(parents).toBeLessThan(Math.max(...kids));
+    expect(box(8).y).toBeGreaterThan(box(2).y);
+    expect(view.frames.map((frame) => frame.label)).toContain(
+      "Gia đình Nguyễn Văn Cẩn · 3 con",
+    );
+  });
   it("giữ khung anh chị em khi ẩn thế hệ cha mẹ và tách các gia đình khác nhau", () => {
     const fixtures = demo.people.slice(0, 6);
     const [parentA, parentB, childA, childB, childC, childD] = fixtures;

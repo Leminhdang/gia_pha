@@ -6,8 +6,13 @@ export type Box = {
   width: number;
   height: number;
   person?: Person;
+  /** Lineage colour: 0 for founders, 1…lineageTones for each branch of descendants. */
+  tone?: number;
+  /** Married into the clan: no recorded parents, but a partner with recorded parents. */
+  inLaw?: boolean;
 };
 export const memberCardSize = { width: 216, height: 96 };
+export const lineageTones = 6;
 export type FamilyFrame = {
   id: string;
   label: string;
@@ -16,8 +21,134 @@ export type FamilyFrame = {
   width: number;
   height: number;
   tone: number;
+  /** household: a couple drawn together; siblings: children whose parents are hidden. */
+  kind: "household" | "siblings";
+  /** Puts the label in the corner away from the line that comes down from the parents. */
+  align: "start" | "end";
 };
-export type Line = { id: string; source: string; target: string; type: string };
+export type Line = {
+  id: string;
+  source: string;
+  target: string;
+  type: string;
+  tone: number;
+  /** Union dots take each partner from its own side: "a" faces the first partner, "b" the second. */
+  targetHandle?: "a" | "b";
+};
+export type Lineage = { id: string; label: string; tone: number };
+
+const male = (person: Person) => (person.gender === "male" ? 0 : 1);
+function byOrder(a: Person, b: Person) {
+  return (
+    (a.sibling_order ?? Infinity) - (b.sibling_order ?? Infinity) ||
+    (a.birth_year ?? Infinity) - (b.birth_year ?? Infinity) ||
+    a.full_name.localeCompare(b.full_name, "vi") ||
+    a.id.localeCompare(b.id)
+  );
+}
+function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key) ?? [];
+  list.push(value);
+  map.set(key, list);
+}
+
+/**
+ * Colours every member by the branch of the clan they descend from. The branch
+ * is the first ancestor, walking down from the oldest recorded forebear along
+ * the father's side, whose parents had more than one child. Spouses who married
+ * in take the branch of their partner. Computed on the whole family so colours
+ * stay the same when the view is filtered.
+ */
+function lineages(
+  family: Map<string, Person>,
+  edges: Dataset["edges"],
+  pairs: string[][],
+) {
+  const parents = new Map<string, Person[]>();
+  const children = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    const parent = family.get(edge.parent_id);
+    if (!parent || !family.has(edge.child_id)) continue;
+    push(parents, edge.child_id, parent);
+    const set = children.get(edge.parent_id) ?? new Set<string>();
+    set.add(edge.child_id);
+    children.set(edge.parent_id, set);
+  }
+  const spouses = new Map<string, string[]>();
+  for (const pair of pairs)
+    for (const id of pair)
+      for (const other of pair) if (other !== id) push(spouses, id, other);
+  function trunk(id: string) {
+    const path = [id];
+    const seen = new Set(path);
+    for (let current = id; ;) {
+      // Follow the parent born into the clan (a son-in-law has no recorded parents), then the father.
+      const next = [...(parents.get(current) ?? [])].sort(
+        (a, b) =>
+          Number(parents.has(b.id)) - Number(parents.has(a.id)) ||
+          male(a) - male(b) ||
+          a.id.localeCompare(b.id),
+      )[0];
+      if (!next || seen.has(next.id)) break;
+      seen.add(next.id);
+      path.unshift(next.id);
+      current = next.id;
+    }
+    return path;
+  }
+  const inLaw = new Set<string>();
+  const heads = new Map<string, string | null>();
+  for (const id of family.keys()) {
+    let path = trunk(id);
+    if (path.length === 1) {
+      const partner = (spouses.get(id) ?? []).find((other) =>
+        parents.has(other),
+      );
+      if (partner) {
+        inLaw.add(id);
+        path = trunk(partner);
+      }
+    }
+    let head: string | null = null;
+    for (let i = 1; i < path.length && !head; i++)
+      if ((children.get(path[i - 1])?.size ?? 0) > 1) head = path[i];
+    if (!head && path.length > 1) head = path[1];
+    heads.set(id, head);
+  }
+  const tones = new Map<string, number>();
+  for (const head of new Set(heads.values())) {
+    if (!head || tones.has(head)) continue;
+    const parent = trunk(head).at(-2);
+    const siblings = [...(children.get(parent ?? "") ?? [head])]
+      .map((id) => family.get(id)!)
+      .sort(byOrder);
+    siblings.forEach((sibling, i) =>
+      tones.set(sibling.id, (i % lineageTones) + 1),
+    );
+  }
+  return {
+    inLaw,
+    head: (id: string) => heads.get(id) ?? null,
+    tone: (id: string) => tones.get(heads.get(id) ?? "") ?? 0,
+  };
+}
+
+type Household = {
+  key: string;
+  parents: string[];
+  children: Block[];
+  owner: Block;
+};
+type Block = {
+  id: string;
+  anchor: Person;
+  members: Person[];
+  households: Household[];
+  depth: number;
+  span: number;
+  tone: number;
+};
+
 export function layoutFamily(
   people: Person[],
   edges: Dataset["edges"],
@@ -27,30 +158,29 @@ export function layoutFamily(
 ) {
   const ids = new Set(people.map((p) => p.id));
   const byPerson = new Map(familyPeople.map((person) => [person.id, person]));
-  const relativesByUnion = new Map<string, string[]>();
+  for (const person of people) byPerson.set(person.id, person);
+  const familyUnions = new Map<string, string[]>();
   const partners = new Map<string, string[]>();
   for (const { union_id, member_id } of participants) {
-    if (byPerson.has(member_id)) {
-      const relatives = relativesByUnion.get(union_id) ?? [];
-      relatives.push(member_id);
-      relativesByUnion.set(union_id, relatives);
-    }
-    if (!ids.has(member_id)) continue;
-    const list = partners.get(union_id) ?? [];
-    list.push(member_id);
-    partners.set(union_id, list);
+    if (byPerson.has(member_id)) push(familyUnions, union_id, member_id);
+    if (ids.has(member_id)) push(partners, union_id, member_id);
   }
+  const lineage = lineages(
+    byPerson,
+    edges,
+    [...familyUnions.values()].filter((pair) => pair.length === 2),
+  );
   const links = edges.filter(
     (e) => ids.has(e.parent_id) && ids.has(e.child_id),
   );
+
+  // Generation rows: the longest recorded line of descent above each member.
   const depth = new Map(people.map((p) => [p.id, 0]));
   const counts = new Map(people.map((p) => [p.id, 0]));
   const children = new Map<string, string[]>();
   for (const edge of links) {
     counts.set(edge.child_id, counts.get(edge.child_id)! + 1);
-    const list = children.get(edge.parent_id) ?? [];
-    list.push(edge.child_id);
-    children.set(edge.parent_id, list);
+    push(children, edge.parent_id, edge.child_id);
   }
   const roots = people.filter((p) => !counts.get(p.id)).map((p) => p.id);
   for (let i = 0; i < roots.length; i++) {
@@ -71,147 +201,308 @@ export function layoutFamily(
       );
       if (spouseDepth < childDepth) depth.set(id, spouseDepth);
     }
-  const order = new Map<string, number>();
-  const boxes: Box[] = [];
-  const frames: FamilyFrame[] = [];
-  const { width: personWidth, height: personHeight } = memberCardSize;
-  const primary = horizontal ? 312 : 188;
-  const secondary = horizontal ? 152 : 254;
-  const byDepth = new Map<number, Person[]>();
-  for (const p of people) {
-    const d = depth.get(p.id)!;
-    const row = byDepth.get(d) ?? [];
-    row.push(p);
-    byDepth.set(d, row);
-  }
-  const max = Math.max(0, ...Array.from(byDepth.values(), (row) => row.length));
-  const parentIds = new Map<string, Set<string>>();
-  const childUnions = new Map<string, Set<string | null>>();
-  for (const edge of edges) {
-    if (!ids.has(edge.child_id) || !byPerson.has(edge.parent_id)) continue;
-    const parents = parentIds.get(edge.child_id) ?? new Set<string>();
-    parents.add(edge.parent_id);
-    parentIds.set(edge.child_id, parents);
-    const unions = childUnions.get(edge.child_id) ?? new Set<string | null>();
+
+  // Which household each visible member was born into, among visible parents.
+  const visibleParents = new Map<string, Set<string>>();
+  const visibleUnions = new Map<string, Set<string | null>>();
+  for (const edge of links) {
+    const set = visibleParents.get(edge.child_id) ?? new Set<string>();
+    set.add(edge.parent_id);
+    visibleParents.set(edge.child_id, set);
+    const unions = visibleUnions.get(edge.child_id) ?? new Set();
     unions.add(edge.union_id);
-    childUnions.set(edge.child_id, unions);
+    visibleUnions.set(edge.child_id, unions);
   }
-  const household = new Map<string, string>();
+  const home = new Map<string, { key: string; parents: string[] }>();
+  for (const [child, set] of visibleParents) {
+    const [union] = visibleUnions.get(child)!;
+    const pair = union ? partners.get(union) : undefined;
+    const together =
+      visibleUnions.get(child)!.size === 1 &&
+      pair &&
+      [...set].every((id) => pair.includes(id));
+    home.set(
+      child,
+      together
+        ? { key: "u:" + union, parents: pair }
+        : { key: "p:" + [...set].sort().join(","), parents: [...set] },
+    );
+  }
+
+  // Households whose parents are filtered out, so their children still read as siblings.
+  const hiddenHome = new Map<string, string>();
   const labels = new Map<string, string>();
-  for (const [child, parents] of parentIds) {
-    const unionIds = childUnions.get(child)!;
-    const [union] = unionIds;
-    const parentGroup =
-      unionIds.size === 1 && union ? relativesByUnion.get(union) : undefined;
-    const key = parentGroup?.length
-      ? "children:" + union
-      : "parents:" + [...parents].sort().join(",");
-    const names = (parentGroup ?? [...parents]).map(
-      (id) => byPerson.get(id)!.full_name,
-    );
-    household.set(child, key);
-    labels.set(
-      key,
-      (parentGroup ? "Gia đình " : "Con của ") + names.join(" và "),
-    );
-  }
-  const paired = new Map<string, Set<string>>();
-  for (const pair of partners.values())
-    if (pair.length === 2)
-      for (const [a, b] of [pair, [pair[1], pair[0]]]) {
-        const set = paired.get(a) ?? new Set<string>();
-        set.add(b);
-        paired.set(a, set);
-      }
-  for (const [d, row] of [...byDepth].sort(([a], [b]) => a - b)) {
-    function anchor(p: Person) {
-      const previous = [...(parentIds.get(p.id) ?? [])].flatMap((id) =>
-        order.has(id) ? [order.get(id)!] : [],
-      );
-      return previous.length
-        ? previous.reduce((a, b) => a + b, 0) / previous.length
-        : Infinity;
+  {
+    const parentIds = new Map<string, Set<string>>();
+    const childUnions = new Map<string, Set<string | null>>();
+    for (const edge of edges) {
+      if (!ids.has(edge.child_id) || !byPerson.has(edge.parent_id)) continue;
+      const set = parentIds.get(edge.child_id) ?? new Set<string>();
+      set.add(edge.parent_id);
+      parentIds.set(edge.child_id, set);
+      const unions = childUnions.get(edge.child_id) ?? new Set();
+      unions.add(edge.union_id);
+      childUnions.set(edge.child_id, unions);
     }
-    row.sort(
-      (a, b) =>
-        anchor(a) - anchor(b) ||
-        (a.sibling_order ?? Infinity) - (b.sibling_order ?? Infinity) ||
-        a.full_name.localeCompare(b.full_name, "vi"),
-    );
-    const pool = new Map(row.map((p) => [p.id, p]));
-    const groups = new Map<string, Person[]>();
-    for (const person of row) {
-      if (!pool.delete(person.id)) continue;
-      const spouses = [person];
-      for (let i = 0; i < spouses.length; i++) {
-        for (const spouse of paired.get(spouses[i].id) ?? []) {
-          const match = pool.get(spouse);
-          if (!match) continue;
-          spouses.push(match);
-          pool.delete(spouse);
+    for (const [child, set] of parentIds) {
+      const unionIds = childUnions.get(child)!;
+      const [union] = unionIds;
+      const group =
+        unionIds.size === 1 && union ? familyUnions.get(union) : undefined;
+      const key = group?.length
+        ? "children:" + union
+        : "parents:" + [...set].sort().join(",");
+      const names = (group ?? [...set])
+        .map((id) => byPerson.get(id)!)
+        .sort((a, b) => male(a) - male(b))
+        .map((person) => person.full_name);
+      hiddenHome.set(child, key);
+      labels.set(key, "Con của " + names.join(" và "));
+    }
+  }
+
+  // Blocks: a member born into the visible tree, with the spouses who married in beside them.
+  const blockOf = new Map<string, Block>();
+  const blocks: Block[] = [];
+  function block(anchor: Person, members: Person[]) {
+    const created: Block = {
+      id: anchor.id,
+      anchor,
+      members,
+      households: [],
+      depth: Math.max(...members.map((member) => depth.get(member.id)!)),
+      span: 0,
+      tone: lineage.tone(anchor.id),
+    };
+    for (const member of members) blockOf.set(member.id, created);
+    blocks.push(created);
+    return created;
+  }
+  const spousesOf = new Map<string, string[]>();
+  for (const pair of partners.values())
+    if (pair.length === 2) {
+      push(spousesOf, pair[0], pair[1]);
+      push(spousesOf, pair[1], pair[0]);
+    }
+  const sorted = [...people].sort(byOrder);
+  for (const person of sorted) if (home.has(person.id)) block(person, [person]);
+  const married = new Map<string, Person[]>();
+  for (const person of sorted) {
+    if (home.has(person.id)) continue;
+    const partner = (spousesOf.get(person.id) ?? []).find((id) => home.has(id));
+    if (partner) push(married, partner, person);
+  }
+  for (const [partner, spouses] of married) {
+    const host = blockOf.get(partner)!;
+    for (const spouse of spouses) blockOf.set(spouse.id, host);
+    host.members =
+      host.anchor.gender === "female"
+        ? [...spouses.reverse(), host.anchor]
+        : [host.anchor, ...spouses];
+  }
+  for (const person of sorted) {
+    if (blockOf.has(person.id)) continue;
+    // A founding couple: members without visible parents, joined through marriage.
+    const group = [person];
+    const seen = new Set([person.id]);
+    for (let i = 0; i < group.length; i++)
+      for (const id of spousesOf.get(group[i].id) ?? [])
+        if (!seen.has(id) && !blockOf.has(id)) {
+          seen.add(id);
+          group.push(byPerson.get(id)!);
         }
-      }
-      const known = new Set(
-        spouses.flatMap((member) => {
-          const key = household.get(member.id);
-          return key ? [key] : [];
+    group.sort((a, b) => male(a) - male(b) || byOrder(a, b));
+    block(group[0], group);
+  }
+
+  // Attach each household of children below the block of one parent, preferring the father.
+  const households = new Map<string, Household>();
+  for (const person of sorted) {
+    const born = home.get(person.id);
+    if (!born) continue;
+    let household = households.get(born.key);
+    if (!household) {
+      const owner = born.parents
+        .map((id) => byPerson.get(id)!)
+        .sort(
+          (a, b) =>
+            male(a) - male(b) ||
+            Number(blockOf.get(b.id)!.anchor === b) -
+              Number(blockOf.get(a.id)!.anchor === a),
+        )[0];
+      household = {
+        key: born.key,
+        parents: born.parents,
+        children: [],
+        owner: blockOf.get(owner.id)!,
+      };
+      households.set(born.key, household);
+      household.owner.households.push(household);
+    }
+    household.children.push(blockOf.get(person.id)!);
+  }
+  for (const item of blocks) {
+    const position = (household: Household) =>
+      Math.min(
+        ...household.parents.map((id) => {
+          const index = item.members.findIndex((member) => member.id === id);
+          return index < 0 ? Infinity : index;
         }),
       );
-      const [sharedHousehold] = known;
-      const couple =
-        "couple:" +
-        spouses
-          .map((member) => member.id)
-          .sort()
-          .join(",");
-      if (!known.size && spouses.length > 1) {
-        labels.set(
-          couple,
-          "Gia đình " + spouses.map((member) => member.full_name).join(" và "),
-        );
-      }
-      for (const member of spouses) {
-        const key =
-          household.get(member.id) ??
-          (known.size === 1
-            ? sharedHousehold
-            : known.size === 0
-              ? couple
-              : member.id);
-        const group = groups.get(key) ?? [];
-        group.push(member);
-        groups.set(key, group);
-      }
+    item.households.sort(
+      (a, b) => position(a) - position(b) || a.key.localeCompare(b.key),
+    );
+  }
+
+  const { width: personWidth, height: personHeight } = memberCardSize;
+  const primary = horizontal ? 316 : 200;
+  const card = horizontal ? personHeight : personWidth;
+  const coupleGap = horizontal ? 16 : 20;
+  const siblingGap = horizontal ? 26 : 36;
+  const familyGap = horizontal ? 48 : 72;
+  const rootGap = horizontal ? 76 : 112;
+  const ownSpan = (item: Block) =>
+    item.members.length * card + (item.members.length - 1) * coupleGap;
+  const hasChildren = (item: Block) =>
+    item.households.some((household) => household.children.length);
+  const between = (a: Block, b: Block) =>
+    hasChildren(a) || hasChildren(b) ? familyGap : siblingGap;
+  function row(list: Block[]) {
+    return list.reduce(
+      (total, item, i) =>
+        total + item.span + (i ? between(list[i - 1], item) : 0),
+      0,
+    );
+  }
+  const measured = new Set<Block>();
+  function measure(item: Block) {
+    if (measured.has(item)) return;
+    measured.add(item);
+    for (const household of item.households)
+      household.children.forEach(measure);
+    item.span = Math.max(
+      ownSpan(item),
+      row(item.households.flatMap((h) => h.children)),
+    );
+  }
+
+  const boxes: Box[] = [];
+  const frames: FamilyFrame[] = [];
+  const placed = new Set<Block>();
+  const childCount = new Map<string, Set<string>>();
+  for (const edge of edges)
+    if (byPerson.has(edge.child_id) && byPerson.has(edge.parent_id)) {
+      const set = childCount.get(edge.parent_id) ?? new Set<string>();
+      set.add(edge.child_id);
+      childCount.set(edge.parent_id, set);
     }
-    let index = 0;
-    for (const [key, group] of groups) {
-      const firstSide = (index + (max - row.length) / 2) * secondary;
-      for (const person of group) {
-        const side = (index++ + (max - row.length) / 2) * secondary;
-        order.set(person.id, side);
-        boxes.push({
-          id: person.id,
-          x: horizontal ? d * primary : side,
-          y: horizontal ? side : d * primary,
-          width: personWidth,
-          height: personHeight,
-          person,
-        });
-      }
-      const label = labels.get(key);
-      if (!label || group.length < 2) continue;
-      const span = (group.length - 1) * secondary;
+  function place(item: Block, start: number, parentDepth: number) {
+    if (placed.has(item)) return;
+    placed.add(item);
+    const level = Math.max(item.depth, parentDepth + 1);
+    const span = ownSpan(item);
+    const first = start + (item.span - span) / 2;
+    const line = level * primary;
+    item.members.forEach((person, i) => {
+      const side = first + i * (card + coupleGap);
+      boxes.push({
+        id: person.id,
+        x: horizontal ? line : side,
+        y: horizontal ? side : line,
+        width: personWidth,
+        height: personHeight,
+        person,
+        tone: item.tone,
+        inLaw: lineage.inLaw.has(person.id),
+      });
+    });
+    if (item.members.length > 1) {
+      const kids = new Set(
+        item.members.flatMap((member) => [
+          ...(childCount.get(member.id) ?? []),
+        ]),
+      );
       frames.push({
-        id: d + ":" + key,
-        label,
-        x: (horizontal ? d * primary : firstSide) - 12,
-        y: (horizontal ? firstSide : d * primary) - 32,
-        width: personWidth + 24 + (horizontal ? 0 : span),
-        height: personHeight + 44 + (horizontal ? span : 0),
-        tone: frames.length % 3,
+        id: "household:" + item.id,
+        label:
+          "Gia đình " +
+          item.anchor.full_name +
+          (kids.size ? " · " + kids.size + " con" : ""),
+        x: (horizontal ? line : first) - 12,
+        y: (horizontal ? first : line) - 32,
+        width: (horizontal ? personWidth : span) + 24,
+        height: (horizontal ? span : personHeight) + 44,
+        tone: item.tone,
+        kind: "household",
+        align: !horizontal && item.members[0] === item.anchor ? "end" : "start",
       });
     }
+    const list = item.households.flatMap((household) => household.children);
+    let cursor = start + (item.span - row(list)) / 2;
+    list.forEach((child, i) => {
+      if (i) cursor += between(list[i - 1], child);
+      place(child, cursor, level);
+      cursor += child.span;
+    });
   }
+
+  // Lay out every tree side by side, keeping siblings with hidden parents together.
+  const owned = new Set(
+    blocks.flatMap((item) =>
+      item.households.flatMap((household) => household.children),
+    ),
+  );
+  const tops = blocks
+    .filter((item) => !owned.has(item))
+    .sort(
+      (a, b) =>
+        a.depth - b.depth ||
+        (hiddenHome.get(a.anchor.id) ?? "").localeCompare(
+          hiddenHome.get(b.anchor.id) ?? "",
+        ) ||
+        byOrder(a.anchor, b.anchor),
+    );
+  // Blocks only reachable through a cycle in the records are laid out as their own trees.
+  for (const item of blocks) if (!tops.includes(item)) measure(item);
+  for (const item of tops) measure(item);
+  let cursor = 0;
+  let previous: string | undefined;
+  const groups: { key: string; blocks: Block[] }[] = [];
+  for (const item of [...tops, ...blocks]) {
+    if (placed.has(item)) continue;
+    const key = hiddenHome.get(item.anchor.id);
+    if (placed.size) cursor += key && key === previous ? familyGap : rootGap;
+    place(item, cursor, -1);
+    cursor += item.span;
+    if (key && key === previous) groups.at(-1)!.blocks.push(item);
+    else if (key) groups.push({ key, blocks: [item] });
+    previous = key;
+  }
+  const boxOf = new Map(boxes.map((b) => [b.id, b]));
+  for (const group of groups) {
+    const members = group.blocks.flatMap((item) => item.members);
+    if (group.blocks.length < 2) continue;
+    const cards = members.map((member) => boxOf.get(member.id)!);
+    const left = Math.min(...cards.map((b) => b.x));
+    const top = Math.min(...cards.map((b) => b.y));
+    const right = Math.max(...cards.map((b) => b.x + b.width));
+    const bottom = Math.max(...cards.map((b) => b.y + b.height));
+    const nested = group.blocks.some((item) => item.members.length > 1);
+    const pad = nested ? 24 : 12;
+    const head = nested ? 58 : 32;
+    frames.unshift({
+      id: "siblings:" + group.key,
+      label: labels.get(group.key)!,
+      x: left - pad,
+      y: top - head,
+      width: right - left + pad * 2,
+      height: bottom - top + head + pad,
+      tone: group.blocks[0].tone,
+      kind: "siblings",
+      align: "start",
+    });
+  }
+
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const lines: Line[] = [];
   for (const [union, pair] of partners) {
@@ -228,12 +519,16 @@ export function layoutFamily(
       height: 10,
     };
     boxes.push(box);
-    for (const person of pair)
+    const tone = households.get("u:" + union)?.owner ?? blockOf.get(a.id)!;
+    const first = horizontal ? (a.y <= b.y ? a : b) : a.x <= b.x ? a : b;
+    for (const person of [a, b])
       lines.push({
-        id: union + person,
-        source: person,
+        id: union + person.id,
+        source: person.id,
         target: box.id,
         type: "union",
+        tone: tone.tone,
+        targetHandle: person === first ? "a" : "b",
       });
   }
   const unionIds = new Set(
@@ -248,11 +543,24 @@ export function layoutFamily(
       source,
       target: edge.child_id,
       type: edge.relationship_type,
+      tone: byId.get(edge.child_id)!.tone ?? 0,
+    });
+  }
+
+  const shown = new Map<number, Lineage>();
+  for (const item of blocks) {
+    const head = lineage.head(item.anchor.id);
+    if (!head || !item.tone || shown.has(item.tone)) continue;
+    shown.set(item.tone, {
+      id: head,
+      label: "Nhánh " + byPerson.get(head)!.full_name,
+      tone: item.tone,
     });
   }
   return {
     boxes,
     frames,
     lines: [...new Map(lines.map((line) => [line.id, line])).values()],
+    lineages: [...shown.values()].sort((a, b) => a.tone - b.tone),
   };
 }
