@@ -232,7 +232,8 @@ details summary {
 .tree-switch {
   margin: 0 0 20px;
 }
-.tree-switch summary {
+.tree-switch summary,
+.tree-switch.fixed-family {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -254,7 +255,8 @@ summary::-webkit-details-marker {
   border-radius: 7px;
   color: var(--green);
 }
-.tree-switch summary > span:nth-child(2) {
+.tree-switch summary > span:nth-child(2),
+.fixed-family > span:nth-child(2) {
   min-width: 0;
   flex: 1;
 }
@@ -1250,33 +1252,83 @@ pre {
   right: 0;
   pointer-events: none;
 }
-.flow-card {
-  width: 196px;
-  height: 90px;
+/* Families are painted behind the existing graph edges and member cards. */
+.graph-body .react-flow__viewport-portal {
+  z-index: -1;
+  pointer-events: none;
+}
+.family-frame {
+  --frame-ink: #38634f;
+  --frame-color: #769f89;
+  position: absolute;
+  border: 1px solid color-mix(in srgb, var(--frame-color) 68%, transparent);
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--frame-color) 14%, var(--bg));
+}
+.family-frame[data-tone="1"] {
+  --frame-ink: #725623;
+  --frame-color: #c4a361;
+}
+.family-frame[data-tone="2"] {
+  --frame-ink: #475e79;
+  --frame-color: #8da7c1;
+}
+.family-frame > span {
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  padding: 1px 7px;
+  border-radius: 6px;
+  color: var(--frame-ink);
   background: var(--paper);
-  border: 1px solid var(--line);
-  border-left: 4px solid #6a947c;
-  border-radius: 10px;
-  box-shadow: 0 3px 9px #173c2c18;
-  padding: 8px 9px;
+  font-size: 11px;
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-theme="dark"] .family-frame > span {
+  color: var(--frame-color);
+}
+.flow-card {
+  --card-accent: #478269;
+  width: 100%;
+  height: 100%;
+  background: var(--paper);
+  border: 1px solid color-mix(in srgb, var(--card-accent) 43%, var(--line));
+  border-left: 4px solid var(--card-accent);
+  border-radius: 12px;
+  box-shadow: 0 3px 9px #173c2c25;
+  padding: 10px 11px;
   color: var(--ink);
 }
 .flow-card.female {
-  border-left-color: #c48e92;
+  --card-accent: #ac6178;
 }
 .flow-card.unknown {
-  border-left-color: #a6a08b;
+  --card-accent: #8a794e;
+}
+.flow-card:hover {
+  border-color: var(--card-accent);
+  box-shadow: 0 5px 13px #173c2c35;
 }
 .flow-card.active,
 .flow-card.hit {
   outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.flow-card.active {
+  box-shadow:
+    0 0 0 4px #b9955333,
+    0 4px 12px #173c2c2b;
 }
 .flow-card.path-card {
   border-color: var(--gold);
 }
 .flow-info {
   display: flex;
-  gap: 7px;
+  gap: 9px;
   align-items: center;
 }
 .flow-info > div {
@@ -1287,19 +1339,38 @@ pre {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 750;
 }
 .flow-info small,
 .flow-meta {
-  font-size: 10px;
+  font-size: 11px;
 }
 .flow-meta {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
   border-top: 1px solid var(--line);
-  margin-top: 6px;
-  padding-top: 4px;
+  margin-top: 7px;
+  padding-top: 5px;
   color: var(--muted);
+}
+.flow-generation {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--card-accent) 16%, var(--paper));
+  color: var(--ink);
+  font-weight: 700;
+}
+.flow-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-meta > small {
+  margin-left: auto;
 }
 .union-dot {
   width: 10px;
@@ -1697,4 +1768,90 @@ pre {
 .rich-content ul {
   list-style: disc;
   padding-left: 1.3em;
+}
+
+.tree-person-dialog {
+  width: min(52rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: 0 18px 60px #172c2240;
+}
+.tree-person-dialog::backdrop {
+  background: #172c2266;
+}
+.tree-person-dialog-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.tree-person-dialog-content {
+  padding: 14px 18px 18px;
+}
+
+.graph-filters {
+  position: relative;
+}
+.graph-filters .switch-pop {
+  display: grid;
+  min-width: 175px;
+  gap: 6px;
+  padding: 8px;
+}
+.graph-center-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 13px;
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.graph-center-bar strong {
+  color: var(--ink);
+}
+.graph-center-bar button {
+  min-height: 27px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.flow-card.centered {
+  border-color: var(--green-chart);
+  border-left-color: var(--green-chart);
+}
+.flow-children {
+  display: inline-flex;
+  margin-left: auto;
+  align-items: center;
+  gap: 2px;
+  padding: 0 3px;
+  border-radius: 5px;
+  color: var(--green);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.flow-children:hover,
+.flow-children:focus-visible {
+  background: var(--soft);
+}
+.flow-children[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.tree-shell:not(.tree-full) .graph-body-nearby {
+  height: clamp(400px, 58dvh, 700px);
 }

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { demo } from "@/lib/genealogy/demo";
-import { generations, kinship, normalizeName } from "@/lib/genealogy/graph";
+import {
+  generations,
+  kinship,
+  nearbyFamily,
+  normalizeName,
+} from "@/lib/genealogy/graph";
 import { layoutFamily } from "@/lib/genealogy/layout";
 import { dateAt, fromLunar, lunarDate, upcoming } from "@/lib/lunar";
 import {
@@ -34,6 +39,29 @@ describe("Gia phả", () => {
     expect(result.title).toBe("Em ruột");
     expect(result.path).toHaveLength(3);
   });
+  it("mở từng nhánh từ gia đình gần và ẩn lại hậu duệ khi thu gọn", () => {
+    const children = new Map([
+      ["root", new Set(["a", "b"])],
+      ["a", new Set(["grandchild"])],
+      ["grandchild", new Set(["great-grandchild"])],
+    ]);
+    const parents = new Map([["root", new Set(["parent"])]]);
+    const partners = new Map([["a", new Set(["spouse"])]]);
+    const select = (open: string[]) => [
+      ...nearbyFamily("root", new Set(open), children, parents, partners),
+    ];
+    expect(select([])).toEqual(["root", "parent", "a", "b"]);
+    expect(select(["a", "grandchild"])).toEqual([
+      "root",
+      "parent",
+      "a",
+      "b",
+      "spouse",
+      "grandchild",
+      "great-grandchild",
+    ]);
+    expect(select(["grandchild"])).toEqual(select([]));
+  });
   it("bố trí các thành viên và nút gia đình", () => {
     const view = layoutFamily(
       demo.people,
@@ -46,6 +74,42 @@ describe("Gia phả", () => {
     expect(new Set(view.lines.map((line) => line.id)).size).toBe(
       view.lines.length,
     );
+  });
+  it("giữ khung anh chị em khi ẩn thế hệ cha mẹ và tách các gia đình khác nhau", () => {
+    const fixtures = demo.people.slice(0, 6);
+    const [parentA, parentB, childA, childB, childC, childD] = fixtures;
+    const edges = [
+      [parentA, childA],
+      [parentA, childB],
+      [parentB, childC],
+      [parentB, childD],
+    ].map(([parent, child]) => ({
+      id: child.id,
+      parent_id: parent.id,
+      child_id: child.id,
+      relationship_type: "biological" as const,
+      union_id: null,
+    }));
+    for (const horizontal of [false, true]) {
+      const view = layoutFamily(
+        fixtures.slice(2),
+        edges,
+        [],
+        horizontal,
+        fixtures,
+      );
+      expect(view.frames.map((frame) => frame.label)).toEqual(
+        expect.arrayContaining([
+          "Con của " + parentA.full_name,
+          "Con của " + parentB.full_name,
+        ]),
+      );
+      expect(view.frames).toHaveLength(2);
+      expect(view.lines).toHaveLength(0);
+      expect(layoutFamily(fixtures, edges, [], horizontal).lines).toHaveLength(
+        4,
+      );
+    }
   });
 });
 describe("Lịch âm Việt Nam", () => {

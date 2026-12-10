@@ -951,8 +951,10 @@ export function SettingsPage({
   data,
   sample,
   query,
+  restrictedFamilies,
 }: {
   data: Dataset | null;
+  restrictedFamilies: boolean;
   sample: boolean;
   query: Query;
 }) {
@@ -963,7 +965,7 @@ export function SettingsPage({
         title="Cài đặt gia phả"
         description="Thông tin gia phả, quyền truy cập và quy tắc lịch âm."
       />
-      {!sample && (!data || query.new) && (
+      {!restrictedFamilies && !sample && (!data || query.new) && (
         <section className="panel detail-panel">
           <h2>Tạo gia phả riêng tư</h2>
           <ActionForm op="createTree" label="Tạo gia phả">
@@ -987,7 +989,7 @@ export function SettingsPage({
                 Người dùng và phân quyền
               </Link>
             )}
-            {!sample && (
+            {!restrictedFamilies && !sample && (
               <Link className="button secondary" href="/settings?new=1">
                 Tạo gia phả khác
               </Link>

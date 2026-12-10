@@ -16,7 +16,26 @@ const esc = (str: string) =>
 export function graphSvg(name: string, layout: Layout, horizontal: boolean) {
   const boxes = new Map(layout.boxes.map((box) => [box.id, box]));
   const width = Math.max(400, ...layout.boxes.map((b) => b.x + b.width + 60));
-  const height = Math.max(200, ...layout.boxes.map((b) => b.y + b.height + 95));
+  const height = Math.max(
+    200,
+    ...layout.boxes.map((b) => b.y + b.height + 119),
+  );
+  const frameColors = [
+    ["#e7eee2", "#769f89"],
+    ["#f4ead0", "#c4a361"],
+    ["#e9eef1", "#8da7c1"],
+  ];
+  const frames = layout.frames
+    .map((frame) => {
+      const [fill, stroke] = frameColors[frame.tone];
+      const maxLabel = Math.floor((frame.width - 24) / 7);
+      const label =
+        frame.label.length > maxLabel
+          ? frame.label.slice(0, maxLabel - 1) + "…"
+          : frame.label;
+      return `<g transform="translate(${frame.x} ${frame.y})"><rect width="${frame.width}" height="${frame.height}" rx="16" fill="${fill}" stroke="${stroke}"/><text x="12" y="17" font-size="11" font-weight="bold">${esc(label)}</text></g>`;
+    })
+    .join("");
   const lines = layout.lines
     .map((line) => {
       const a = boxes.get(line.source)!,
@@ -41,7 +60,7 @@ export function graphSvg(name: string, layout: Layout, horizontal: boolean) {
   return {
     width,
     height,
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#f7f3e8"/><g fill="#214e3b" font-family="Arial,sans-serif"><text x="28" y="36" font-size="23" font-weight="bold">${esc(name)}</text><g transform="translate(28 60)">${lines}${nodes}</g></g></svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#f7f3e8"/><g fill="#214e3b" font-family="Arial,sans-serif"><text x="28" y="36" font-size="23" font-weight="bold">${esc(name)}</text><g transform="translate(28 84)">${frames}${lines}${nodes}</g></g></svg>`,
   };
 }
 export function saveFile(content: Blob, name: string) {

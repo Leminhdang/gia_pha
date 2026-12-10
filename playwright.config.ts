@@ -33,6 +33,8 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120000,
     env: {
+      COI_NGUON_FAMILY_ID: "",
+      COI_NGUON_ADDITIONAL_FAMILY_IDS: "",
       NEXT_PUBLIC_SUPABASE_URL: local ?? "",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local
         ? (process.env.TEST_SUPABASE_KEY ?? "")

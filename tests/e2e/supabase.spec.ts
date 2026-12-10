@@ -59,9 +59,13 @@ test("chủ gia phả tạo cây, thêm thủy tổ và con, lưu sau khi tải 
   await expect(page.getByRole("status")).toContainText("Đã lưu");
   await page.goto(rootUrl);
   await page.getByRole("link", { name: "Xem trên cây" }).click();
-  await page.getByRole("link", { name: "Chỉnh sửa", exact: true }).click();
-  await page.getByLabel("Tên thường gọi").fill("Cụ Thủy Tổ");
-  await page.getByRole("button", { name: "Lưu hồ sơ", exact: true }).click();
+  await page.getByRole("button", { name: "Chỉnh sửa", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Chỉnh sửa hồ sơ" });
+  await editor.getByLabel("Tên thường gọi").fill("Cụ Thủy Tổ");
+  await editor.getByRole("button", { name: "Lưu hồ sơ", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(page).toHaveURL(/\/tree\?focus=/);
+  await page.getByRole("link", { name: "Xem hồ sơ", exact: true }).click();
   await expect(page.getByText("Cụ Thủy Tổ", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Xem trên cây" }).click();
   await page.getByRole("link", { name: "Thêm vợ/chồng", exact: true }).click();

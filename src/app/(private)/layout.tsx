@@ -1,3 +1,4 @@
+import { restrictedFamilies } from "@/server/family-config";
 import { Shell } from "@/components/shell";
 import { context, dataset } from "@/server/data";
 import { upcoming, today, addDays } from "@/lib/lunar";
@@ -15,6 +16,7 @@ export default async function PrivateLayout({
     : 0;
   return (
     <Shell
+      restrictedFamilies={Boolean(restrictedFamilies)}
       trees={[...ctx.trees]}
       active={ctx.active}
       sample={ctx.sample}

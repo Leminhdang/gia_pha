@@ -13,6 +13,7 @@ export function ActionForm({
   confirm,
   className,
   dirtyCheck = false,
+  onSuccess,
 }: {
   children: React.ReactNode;
   op?: string;
@@ -22,9 +23,13 @@ export function ActionForm({
   confirm?: string;
   className?: string;
   dirtyCheck?: boolean;
+  onSuccess?: () => void;
 }) {
   const [state, submit, pending] = useActionState(action, {});
   const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (state.message && !pending) onSuccess?.();
+  }, [state.message, pending, onSuccess]);
   useEffect(() => {
     if (!dirtyCheck || !dirty || pending || state.message) return;
     function prevent(e: BeforeUnloadEvent) {

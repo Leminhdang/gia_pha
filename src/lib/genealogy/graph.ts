@@ -248,3 +248,28 @@ export function kinship(
       : null,
   };
 }
+
+export function nearbyFamily(
+  center: string,
+  expanded: ReadonlySet<string>,
+  children: ReadonlyMap<string, ReadonlySet<string>>,
+  parents: ReadonlyMap<string, ReadonlySet<string>>,
+  partners: ReadonlyMap<string, ReadonlySet<string>>,
+) {
+  if (!center) return new Set<string>();
+  const queue = [center, ...(parents.get(center) ?? [])];
+  const visible = new Set(queue);
+  for (let i = 0; i < queue.length; i++) {
+    const person = queue[i];
+    if (person !== center && !expanded.has(person)) continue;
+    for (const relative of [
+      ...(partners.get(person) ?? []),
+      ...(children.get(person) ?? []),
+    ]) {
+      if (visible.has(relative)) continue;
+      visible.add(relative);
+      queue.push(relative);
+    }
+  }
+  return visible;
+}

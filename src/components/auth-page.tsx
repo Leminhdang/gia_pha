@@ -1,3 +1,4 @@
+import { restrictedFamilies } from "@/server/family-config";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, TreeDeciduous } from "lucide-react";
@@ -74,9 +75,11 @@ export default async function AuthPage({
               <Link href="/login">Về trang đăng nhập</Link>
             )}
           </div>
-          <form action={setDemo}>
-            <button className="button secondary">Xem gia phả mẫu</button>
-          </form>
+          {!restrictedFamilies && (
+            <form action={setDemo}>
+              <button className="button secondary">Xem gia phả mẫu</button>
+            </form>
+          )}
         </section>
       </div>
     </main>

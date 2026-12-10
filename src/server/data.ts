@@ -1,3 +1,4 @@
+import { restrictedFamilies, visibleFamilyIds } from "@/server/family-config";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -8,7 +9,10 @@ import type { Dataset, Family, Role } from "@/types/domain";
 
 export const context = cache(async () => {
   const jar = await cookies();
-  if (!configured || jar.get("cn-demo")?.value === "yes")
+  if (
+    !restrictedFamilies &&
+    (!configured || jar.get("cn-demo")?.value === "yes")
+  )
     return {
       sample: true,
       trees: [{ ...demo.family, role: demo.role }],
@@ -20,17 +24,24 @@ export const context = cache(async () => {
     data: { user },
   } = await db.auth.getUser();
   if (!user) redirect("/login");
-  const { data, error } = await db
+  const memberships = db
     .from("family_tree_users")
     .select("role, family_trees(id,name,description,root_member_id,settings)")
     .eq("user_id", user.id)
     .eq("status", "active");
+  const { data, error } = await (restrictedFamilies
+    ? memberships.in("family_tree_id", visibleFamilyIds)
+    : memberships);
   if (error) throw Error("Không thể tải danh sách gia phả.");
   const trees = (data ?? []).flatMap((row) =>
     row.family_trees
       ? [{ ...(row.family_trees as unknown as Family), role: row.role as Role }]
       : [],
   );
+  if (restrictedFamilies) {
+    const order = new Map(visibleFamilyIds.map((id, index) => [id, index]));
+    trees.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  }
   return {
     sample: false,
     trees,
@@ -38,6 +49,19 @@ export const context = cache(async () => {
     email: user.email ?? null,
   } as const;
 });
+
+export async function personContact(tree: string, person: string) {
+  const { data, error } = await (
+    await database()
+  )
+    .from("member_private_details")
+    .select("phone,email,current_address,private_notes")
+    .eq("member_id", person)
+    .eq("family_tree_id", tree)
+    .maybeSingle();
+  if (error) throw Error("Không thể tải thông tin riêng tư.");
+  return data as Record<string, string> | null;
+}
 
 export const dataset = cache(async (): Promise<Dataset | null> => {
   const ctx = await context();

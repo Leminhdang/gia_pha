@@ -1,7 +1,8 @@
+import { restrictedFamilies } from "@/server/family-config";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Plus, TreeDeciduous } from "lucide-react";
-import { context, dataset } from "@/server/data";
+import { context, dataset, personContact } from "@/server/data";
 import { database } from "@/lib/supabase/server";
 import { Dashboard } from "@/components/dashboard";
 import { FamilyGraph } from "@/components/tree";
@@ -56,8 +57,22 @@ export default async function PrivatePage({
   if (!routes.has(path) && !memberRoute) notFound();
   const [ctx, data] = await Promise.all([context(), dataset()]);
   const sample = ctx.sample;
+  if (restrictedFamilies && !data)
+    return (
+      <section className="panel detail-panel first-tree">
+        <h1>Bạn chưa có quyền xem gia phả</h1>
+        <p>Hãy dùng lời mời từ chủ gia phả và đăng nhập bằng email được mời.</p>
+      </section>
+    );
   if (path === "settings")
-    return <SettingsPage data={data} sample={sample} query={query} />;
+    return (
+      <SettingsPage
+        data={data}
+        sample={sample}
+        query={query}
+        restrictedFamilies={Boolean(restrictedFamilies)}
+      />
+    );
   if (!data)
     return (
       <>
@@ -93,7 +108,12 @@ export default async function PrivatePage({
               </Link>
             )}
           </PageTitle>
-          <FamilyGraph data={data} focusId={query.focus} sample={sample} />
+          <FamilyGraph
+            key={data.family.id}
+            data={data}
+            focusId={query.focus}
+            sample={sample}
+          />
         </>
       );
     case "members":
@@ -151,19 +171,10 @@ export default async function PrivatePage({
     const person = data.people.find((p) => p.id === route[1] && !p.deleted_at);
     if (!creation && !person) notFound();
     const admin = !sample && ["owner", "admin"].includes(data.role);
-    let contact: Record<string, string> | null = null;
-    if (admin && person && z.uuid().safeParse(person.id).success) {
-      const { data: row, error } = await (
-        await database()
-      )
-        .from("member_private_details")
-        .select("phone,email,current_address,private_notes")
-        .eq("member_id", person.id)
-        .eq("family_tree_id", data.family.id)
-        .maybeSingle();
-      if (error) throw Error("Không thể tải thông tin riêng tư.");
-      contact = row;
-    }
+    const contact =
+      admin && person && z.uuid().safeParse(person.id).success
+        ? await personContact(data.family.id, person.id)
+        : null;
     if (person && !edit)
       return (
         <PersonProfile

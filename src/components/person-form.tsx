@@ -26,6 +26,7 @@ type Props = {
   memorial?: LunarFields;
   birthLunar?: LunarFields;
   deathLunar?: LunarFields;
+  onSavedInTree?: () => void;
 };
 const inputFields = [
   ["nickname", "Tên thường gọi"],
@@ -137,6 +138,7 @@ export function PersonForm({
   memorial,
   birthLunar,
   deathLunar,
+  onSavedInTree,
 }: Props) {
   const [name, setName] = useState(person?.full_name ?? "");
   const { register } = useForm<{ full_name: string }>({
@@ -159,20 +161,24 @@ export function PersonForm({
   );
   return (
     <>
-      <PageTitle
-        title={person ? "Chỉnh sửa hồ sơ" : "Thêm thành viên"}
-        description={
-          anchor
-            ? "Hồ sơ sẽ được liên kết với thành viên đã chọn sau khi lưu."
-            : "Điền những thông tin đã biết về thành viên."
-        }
-      />
+      {!onSavedInTree && (
+        <PageTitle
+          title={person ? "Chỉnh sửa hồ sơ" : "Thêm thành viên"}
+          description={
+            anchor
+              ? "Hồ sơ sẽ được liên kết với thành viên đã chọn sau khi lưu."
+              : "Điền những thông tin đã biết về thành viên."
+          }
+        />
+      )}
       <ActionForm
         op="person"
         tree={tree}
         label={person ? "Lưu hồ sơ" : "Thêm thành viên"}
         dirtyCheck
+        onSuccess={onSavedInTree}
       >
+        {onSavedInTree && <input type="hidden" name="stay_on_tree" value="1" />}
         {person && (
           <>
             <input type="hidden" name="id" value={person.id} />

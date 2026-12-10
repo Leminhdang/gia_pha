@@ -9,6 +9,7 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   useReactFlow,
   type Edge,
   type Node,
@@ -26,15 +27,22 @@ import {
   Maximize2,
   Plus,
   Search,
+  SlidersHorizontal,
   TreeDeciduous,
   X,
 } from "lucide-react";
-import { distances, generations, normalizeName } from "@/lib/genealogy/graph";
-import { layoutFamily } from "@/lib/genealogy/layout";
+import {
+  distances,
+  generations,
+  nearbyFamily,
+  normalizeName,
+} from "@/lib/genealogy/graph";
+import { layoutFamily, memberCardSize } from "@/lib/genealogy/layout";
 import { downloadGraph } from "@/lib/genealogy/export-graph";
 import type { Dataset, Person } from "@/types/domain";
 import { Avatar, life, statusNames, Empty } from "./common";
 import { ActionForm } from "./forms";
+import { TreePersonDialog } from "./tree-person-dialog";
 import "@xyflow/react/dist/style.css";
 
 type MemberNode = Node<
@@ -46,12 +54,23 @@ type MemberNode = Node<
     hit: boolean;
     active: boolean;
     branchMode: boolean;
+    centered: boolean;
+    childControl?: { label: string; open: boolean; toggle: () => void };
   },
   "member"
 >;
 function MemberCard({ data }: NodeProps<MemberNode>) {
-  const { person, generation, branch, horizontal, hit, active, branchMode } =
-    data;
+  const {
+    person,
+    generation,
+    branch,
+    horizontal,
+    hit,
+    active,
+    branchMode,
+    centered,
+    childControl,
+  } = data;
   return (
     <div
       className={
@@ -59,6 +78,7 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
         person.gender +
         (hit ? " hit" : "") +
         (active ? " active" : "") +
+        (centered ? " centered" : "") +
         (branchMode ? " path-card" : "")
       }
     >
@@ -75,11 +95,31 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
         </div>
       </div>
       <div className="flow-meta">
-        <span>
+        <span className="flow-generation">
           {generation ? "Đời " + generation : "Chưa rõ đời"}
-          {branch ? " · " + branch : ""}
         </span>
-        {person.living_status === "deceased" && <small title="Đã mất">✦</small>}
+        {branch && !childControl && (
+          <span className="flow-branch" title={branch}>
+            {branch}
+          </span>
+        )}
+        {childControl && (
+          <button
+            type="button"
+            className="flow-children nodrag nopan"
+            aria-label={childControl.label + " của " + person.full_name}
+            aria-expanded={childControl.open}
+            onClick={(event) => {
+              event.stopPropagation();
+              childControl.toggle();
+            }}
+          >
+            <ChevronDown size={13} /> {childControl.label}
+          </button>
+        )}
+        {!childControl && person.living_status === "deceased" && (
+          <small title="Đã mất">✦</small>
+        )}
       </div>
       <Handle
         type="source"
@@ -104,7 +144,7 @@ function UnionNode({ data }: NodeProps<Node<{ horizontal: boolean }>>) {
   );
 }
 const nodeTypes = { member: MemberCard, union: UnionNode };
-type Mode = "all" | "ancestors" | "descendants" | "branch";
+type Mode = "nearby" | "all" | "ancestors" | "descendants" | "branch";
 
 function Graph({
   data,
@@ -119,12 +159,19 @@ function Graph({
     () => data.people.filter((p) => !p.deleted_at),
     [data.people],
   );
-  const [selected, setSelected] = useState(
-    focusId && people.some((p) => p.id === focusId) ? focusId : "",
+  const root = people.find(
+    (person) => person.id === data.family.root_member_id,
   );
+  const defaultCenter = root?.id ?? people[0]?.id ?? "";
+  const initialFocus =
+    focusId && people.some((person) => person.id === focusId) ? focusId : "";
+  const [selected, setSelected] = useState(initialFocus);
+  const [centerId, setCenterId] = useState(initialFocus || defaultCenter);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [drawer, setDrawer] = useState(Boolean(focusId));
+  const [editing, setEditing] = useState<string | null>(null);
   const [horizontal, setHorizontal] = useState(false);
-  const [mode, setMode] = useState<Mode>("all");
+  const [mode, setMode] = useState<Mode>("nearby");
   const [branch, setBranch] = useState("");
   const [level, setLevel] = useState("");
   const [search, setSearch] = useState("");
@@ -136,6 +183,7 @@ function Graph({
   const shell = useRef<HTMLDivElement>(null);
   const flow = useReactFlow();
   const person = people.find((p) => p.id === selected);
+  const editedPerson = people.find((p) => p.id === editing);
   const gen = useMemo(
     () => generations(people, data.edges, data.family.root_member_id),
     [people, data.edges, data.family.root_member_id],
@@ -151,6 +199,42 @@ function Graph({
     () =>
       selected ? distances(selected, data.edges) : new Map<string, number>(),
     [selected, data.edges],
+  );
+  const kin = useMemo(() => {
+    const ids = new Set(people.map((p) => p.id));
+    const children = new Map<string, Set<string>>();
+    const parents = new Map<string, Set<string>>();
+    const partners = new Map<string, Set<string>>();
+    const unions = new Map<string, string[]>();
+    function add(map: Map<string, Set<string>>, from: string, to: string) {
+      const list = map.get(from) ?? new Set<string>();
+      list.add(to);
+      map.set(from, list);
+    }
+    for (const { parent_id: parent, child_id: child } of data.edges) {
+      if (!ids.has(parent) || !ids.has(child)) continue;
+      add(children, parent, child);
+      add(parents, child, parent);
+    }
+    for (const { union_id: union, member_id: member } of data.participants) {
+      if (!ids.has(member)) continue;
+      const members = unions.get(union) ?? [];
+      members.push(member);
+      unions.set(union, members);
+    }
+    for (const pair of unions.values()) {
+      if (pair.length !== 2) continue;
+      add(partners, pair[0], pair[1]);
+      add(partners, pair[1], pair[0]);
+    }
+    return { children, parents, partners };
+  }, [people, data.edges, data.participants]);
+  const center =
+    people.find((member) => member.id === centerId)?.id ?? defaultCenter;
+  const nearby = useMemo(
+    () =>
+      nearbyFamily(center, expanded, kin.children, kin.parents, kin.partners),
+    [center, expanded, kin],
   );
   const query = normalizeName(search);
   const matches = people.filter(
@@ -179,7 +263,7 @@ function Graph({
     }
     return people.filter(
       (p) =>
-        !folded.has(p.id) &&
+        (mode === "nearby" ? nearby.has(p.id) : !folded.has(p.id)) &&
         (!branch || p.branch_id === branch) &&
         (!level || gen.get(p.id) === Number(level)) &&
         (!allowed.size || allowed.has(p.id)),
@@ -187,6 +271,7 @@ function Graph({
   }, [
     people,
     folds,
+    nearby,
     branch,
     level,
     mode,
@@ -198,8 +283,9 @@ function Graph({
     gen,
   ]);
   const layout = useMemo(
-    () => layoutFamily(visible, data.edges, data.participants, horizontal),
-    [visible, data.edges, data.participants, horizontal],
+    () =>
+      layoutFamily(visible, data.edges, data.participants, horizontal, people),
+    [visible, data.edges, data.participants, horizontal, people],
   );
   const branches = new Map(data.branches.map((b) => [b.id, b.name]));
   const nodes: Node[] = layout.boxes.map((box) =>
@@ -218,6 +304,8 @@ function Graph({
             horizontal,
             hit: Boolean(query && box.person.normalized_name.includes(query)),
             active: selected === box.id,
+            centered: mode === "nearby" && box.id === center,
+            childControl: childControl(box.id),
             branchMode:
               highlight && (ancestry.has(box.id) || descendants.has(box.id)),
           },
@@ -254,13 +342,49 @@ function Graph({
       },
     };
   });
-  function fit() {
+  function childControl(id: string) {
+    if (mode !== "nearby" || id === center) return;
+    const open = expanded.has(id);
+    const count = [...(kin.children.get(id) ?? [])].filter(
+      (child) => !nearby.has(child),
+    ).length;
+    if (!open && !count) return;
+    return {
+      open,
+      label: open ? "Thu gọn con" : "Mở " + count + " người con",
+      toggle: () => {
+        setExpanded((current) => {
+          const next = new Set(current);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+        fit();
+      },
+    };
+  }
+  function fit(view = mode) {
     setTimeout(
-      () => void flow.fitView({ padding: 0.17, duration: 350, maxZoom: 1 }),
+      () =>
+        void flow.fitView({
+          padding: 0.15,
+          duration: 350,
+          minZoom: view === "nearby" ? 0.5 : 0.03,
+          maxZoom: 1,
+        }),
       50,
     );
   }
+  function showNearby(id: string) {
+    setCenterId(id);
+    setMode("nearby");
+    setExpanded(new Set());
+    setBranch("");
+    setLevel("");
+    fit("nearby");
+  }
   function focus(id: string) {
+    setSearch("");
     setSelected(id);
     setDrawer(true);
     const box = layout.boxes.find((b) => b.id === id);
@@ -269,6 +393,7 @@ function Graph({
         zoom: 1.08,
         duration: 450,
       });
+    else if (mode === "nearby") showNearby(id);
     else {
       setBranch("");
       setLevel("");
@@ -277,10 +402,14 @@ function Graph({
       setTimeout(() => {
         const node = flow.getNode(id);
         if (node)
-          void flow.setCenter(node.position.x + 98, node.position.y + 45, {
-            zoom: 1.08,
-            duration: 450,
-          });
+          void flow.setCenter(
+            node.position.x + memberCardSize.width / 2,
+            node.position.y + memberCardSize.height / 2,
+            {
+              zoom: 1.08,
+              duration: 450,
+            },
+          );
       }, 100);
     }
   }
@@ -334,61 +463,70 @@ function Graph({
           aria-label="Chế độ xem gia phả"
           value={mode}
           onChange={(e) => {
-            setMode(e.target.value as Mode);
-            if (!selected)
-              setSelected(data.family.root_member_id ?? people[0]?.id ?? "");
-            fit();
+            const view = e.target.value as Mode;
+            setMode(view);
+            if (view !== "all" && view !== "nearby" && !selected)
+              setSelected(center);
+            fit(view);
           }}
         >
+          <option value="nearby">Gia đình gần</option>
           <option value="all">Toàn bộ gia phả</option>
           <option value="ancestors">Tổ tiên</option>
           <option value="descendants">Hậu duệ</option>
           <option value="branch">Nhánh đang chọn</option>
         </select>
-        <select
-          aria-label="Lọc chi họ"
-          value={branch}
-          onChange={(e) => {
-            setBranch(e.target.value);
-            fit();
-          }}
-        >
-          <option value="">Mọi chi họ</option>
-          {data.branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Lọc thế hệ"
-          value={level}
-          onChange={(e) => {
-            setLevel(e.target.value);
-            fit();
-          }}
-        >
-          <option value="">Mọi thế hệ</option>
-          {Array.from(
-            new Set(
-              [...gen.values()].filter(
-                (value): value is number => value !== null,
-              ),
-            ),
-          )
-            .sort((a, b) => a - b)
-            .map((n) => (
-              <option key={n} value={n}>
-                Đời {n}
-              </option>
-            ))}
-        </select>
+        <details className="graph-filters">
+          <summary className="button secondary">
+            <SlidersHorizontal size={15} /> Lọc
+          </summary>
+          <div className="switch-pop">
+            <select
+              aria-label="Lọc chi họ"
+              value={branch}
+              onChange={(e) => {
+                setBranch(e.target.value);
+                fit();
+              }}
+            >
+              <option value="">Mọi chi họ</option>
+              {data.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Lọc thế hệ"
+              value={level}
+              onChange={(e) => {
+                setLevel(e.target.value);
+                fit();
+              }}
+            >
+              <option value="">Mọi thế hệ</option>
+              {Array.from(
+                new Set(
+                  [...gen.values()].filter(
+                    (value): value is number => value !== null,
+                  ),
+                ),
+              )
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    Đời {n}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </details>
         <div className="graph-actions">
           <button
             type="button"
             className="icon-button"
             aria-label="Vừa khung"
-            onClick={fit}
+            onClick={() => fit()}
           >
             <Focus size={18} />
           </button>
@@ -446,7 +584,33 @@ function Graph({
           </details>
         </div>
       </div>
-      <div className="graph-body">
+      {mode === "nearby" && center && (
+        <div className="graph-center-bar">
+          <span>
+            Đang xem quanh{" "}
+            <strong>
+              {people.find((member) => member.id === center)?.full_name}
+            </strong>
+          </span>
+          {root && center !== root.id && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                setDrawer(false);
+                showNearby(root.id);
+              }}
+            >
+              Về thủy tổ
+            </button>
+          )}
+        </div>
+      )}
+      <div
+        className={
+          mode === "nearby" ? "graph-body graph-body-nearby" : "graph-body"
+        }
+      >
         <form
           className="graph-search search-global"
           onSubmit={(e) => {
@@ -488,7 +652,7 @@ function Graph({
           nodesConnectable={false}
           onlyRenderVisibleElements
           fitView
-          fitViewOptions={{ padding: 0.17, maxZoom: 1 }}
+          fitViewOptions={{ padding: 0.17, minZoom: 0.55, maxZoom: 1 }}
           minZoom={0.03}
           maxZoom={2.5}
           onNodeClick={(_, node) => {
@@ -499,20 +663,41 @@ function Graph({
           }}
           onNodeDoubleClick={(_, node) => focus(node.id)}
         >
+          <ViewportPortal>
+            <div className="family-frame-layer">
+              {layout.frames.map((frame) => (
+                <div
+                  key={frame.id}
+                  className="family-frame"
+                  data-tone={frame.tone}
+                  style={{
+                    left: frame.x,
+                    top: frame.y,
+                    width: frame.width,
+                    height: frame.height,
+                  }}
+                >
+                  <span title={frame.label}>{frame.label}</span>
+                </div>
+              ))}
+            </div>
+          </ViewportPortal>
           <Background gap={22} size={1.15} color="var(--graph-dot)" />
           <Controls
             showInteractive={false}
             aria-label="Điều khiển cây gia phả"
           />
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor={(node) =>
-              node.type === "union" ? "#b99553" : "#7d9d88"
-            }
-            maskColor="rgba(39,68,54,.12)"
-            ariaLabel="Bản đồ thu nhỏ"
-          />
+          {mode !== "nearby" && (
+            <MiniMap
+              pannable
+              zoomable
+              nodeColor={(node) =>
+                node.type === "union" ? "#b99553" : "#7d9d88"
+              }
+              maskColor="rgba(39,68,54,.12)"
+              ariaLabel="Bản đồ thu nhỏ"
+            />
+          )}
         </ReactFlow>
         {!visible.length && (
           <div className="graph-empty">
@@ -554,15 +739,21 @@ function Graph({
                   Xem hồ sơ
                 </Link>
                 {writable && (
-                  <Link
+                  <button
+                    type="button"
                     className="button secondary"
-                    href={"/members/" + person.id + "/edit"}
+                    onClick={() => setEditing(person.id)}
                   >
                     Chỉnh sửa
-                  </Link>
+                  </button>
                 )}
               </div>
               <div className="drawer-links">
+                {mode !== "nearby" || person.id !== center ? (
+                  <button type="button" onClick={() => showNearby(person.id)}>
+                    <Focus size={15} /> Xem gia đình quanh người này
+                  </button>
+                ) : null}
                 {(
                   [
                     ["ancestors", "Xem tổ tiên"],
@@ -574,7 +765,7 @@ function Graph({
                     key={key}
                     onClick={() => {
                       setMode(key);
-                      fit();
+                      fit(key);
                     }}
                   >
                     <GitBranch size={15} />
@@ -590,19 +781,23 @@ function Graph({
                     ? "Bỏ tô đường huyết hệ"
                     : "Tô đường tổ tiên và hậu duệ"}
                 </button>
-                <button
-                  onClick={() => {
-                    setFolds(
-                      folds.includes(person.id)
-                        ? folds.filter((id) => id !== person.id)
-                        : [...folds, person.id],
-                    );
-                    fit();
-                  }}
-                >
-                  <Expand size={15} />
-                  {folds.includes(person.id) ? "Mở hậu duệ" : "Thu gọn hậu duệ"}
-                </button>
+                {mode !== "nearby" && (
+                  <button
+                    onClick={() => {
+                      setFolds(
+                        folds.includes(person.id)
+                          ? folds.filter((id) => id !== person.id)
+                          : [...folds, person.id],
+                      );
+                      fit();
+                    }}
+                  >
+                    <Expand size={15} />
+                    {folds.includes(person.id)
+                      ? "Mở hậu duệ"
+                      : "Thu gọn hậu duệ"}
+                  </button>
+                )}
                 {writable && (
                   <>
                     {(
@@ -642,6 +837,14 @@ function Graph({
           </aside>
         )}
       </div>
+      {writable && editedPerson && (
+        <TreePersonDialog
+          key={editedPerson.id}
+          data={data}
+          person={editedPerson}
+          onClose={() => setEditing(null)}
+        />
+      )}
       <div className="graph-legend">
         <span>
           <i /> Nam

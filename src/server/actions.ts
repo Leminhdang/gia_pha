@@ -1,11 +1,12 @@
 "use server";
+import { restrictedFamilies, familyHome } from "@/server/family-config";
 import { z } from "zod";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { configured } from "@/lib/supabase/config";
 import { database } from "@/lib/supabase/server";
-import { context } from "./data";
+import { context, personContact } from "./data";
 
 export type Answer = { error?: string; message?: string; link?: string };
 type DB = Awaited<ReturnType<typeof database>>;
@@ -21,6 +22,7 @@ const value = (data: FormData, key: string) =>
 const nullable = (data: FormData, key: string) => value(data, key) || null;
 
 export async function setDemo() {
+  if (restrictedFamilies) redirect(familyHome);
   (await cookies()).set("cn-demo", "yes", {
     httpOnly: true,
     sameSite: "lax",
@@ -49,7 +51,7 @@ export async function authAction(_: Answer, form: FormData): Promise<Answer> {
         error:
           "Liên kết đặt lại mật khẩu không hợp lệ hoặc mật khẩu chưa đáp ứng yêu cầu.",
       };
-    redirect("/dashboard");
+    redirect(familyHome);
   }
   if (!address.success) return { error: "Địa chỉ email không hợp lệ." };
   if (mode === "reset") {
@@ -93,7 +95,7 @@ export async function authAction(_: Answer, form: FormData): Promise<Answer> {
   jar.delete("cn-demo");
   const invite = jar.get("cn-invite")?.value;
   if (invite) redirect("/join?token=" + encodeURIComponent(invite));
-  redirect("/dashboard");
+  redirect(familyHome);
 }
 
 export async function signOut() {
@@ -112,7 +114,7 @@ export async function selectTree(form: FormData) {
       sameSite: "lax",
       path: "/",
     });
-  redirect("/dashboard");
+  redirect(familyHome);
 }
 
 function dbError(error: { message: string; code?: string }): Answer {
@@ -211,12 +213,31 @@ async function upload(
     : { path };
 }
 
+export async function loadTreePersonContact(tree: string, person: string) {
+  const ctx = await context();
+  if (
+    ctx.sample ||
+    ctx.active?.id !== tree ||
+    !["owner", "admin"].includes(ctx.active.role) ||
+    !uuid.safeParse(person).success
+  ) {
+    return { error: denied };
+  }
+  try {
+    return { contact: await personContact(tree, person) };
+  } catch {
+    return { error: "Không thể tải thông tin riêng tư. Hãy thử lại." };
+  }
+}
+
 export async function mutate(_: Answer, form: FormData): Promise<Answer> {
   const ctx = await context();
   const op = value(form, "op");
   if (ctx.sample) return { error: "Gia phả mẫu chỉ dùng để tham khảo." };
   const db = await database();
   if (op === "createTree") {
+    if (restrictedFamilies)
+      return { error: "Ứng dụng chỉ dùng các gia phả đã cấu hình." };
     const name = text.safeParse(value(form, "name"));
     if (!name.success) return { error: invalid };
     const { data, error } = await db.rpc("create_family", {
@@ -366,6 +387,9 @@ export async function mutate(_: Answer, form: FormData): Promise<Answer> {
       return error ? dbError(error) : { error: failure };
     }
     revalidatePath("/", "layout");
+    if (id.success && bit(form, "stay_on_tree")) {
+      return { message: "Đã lưu hồ sơ." };
+    }
     redirect("/members/" + data);
   }
   if (op === "deletePerson" || op === "restorePerson") {
@@ -705,5 +729,5 @@ export async function acceptInvite(_: Answer, form: FormData): Promise<Answer> {
   jar.delete("cn-invite");
   jar.delete("cn-demo");
   jar.set("cn-tree", data, { httpOnly: true, sameSite: "lax", path: "/" });
-  redirect("/dashboard");
+  redirect(familyHome);
 }

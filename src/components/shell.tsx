@@ -65,6 +65,7 @@ const groups: { label: string; links: [string, string, LucideIcon][] }[] = [
 export function Shell({
   children,
   trees,
+  restrictedFamilies,
   active,
   sample,
   email,
@@ -72,6 +73,7 @@ export function Shell({
 }: {
   children: React.ReactNode;
   trees: { id: string; name: string }[];
+  restrictedFamilies: boolean;
   active?: { id: string; name: string };
   sample: boolean;
   email: string | null;
@@ -141,27 +143,47 @@ export function Shell({
             Cội Nguồn<small>GIA PHẢ ĐIỆN TỬ</small>
           </div>
         </Link>
-        <details className="tree-switch">
-          <summary>
-            <span className="tree-symbol">
-              <TreeDeciduous size={17} />
-            </span>
-            <span>
-              <small>GIA PHẢ ĐANG MỞ</small>
-              <strong>{active?.name ?? "Chọn gia phả"}</strong>
-            </span>
-            <ChevronsUpDown size={15} />
-          </summary>
-          <div className="switch-pop">
-            {trees.map((tree) => (
-              <form key={tree.id} action={selectTree}>
-                <input type="hidden" name="tree" value={tree.id} />
-                <button>{tree.name}</button>
-              </form>
-            ))}
-            {!sample && <Link href="/settings?new=1">Tạo gia phả</Link>}
-          </div>
-        </details>
+        {restrictedFamilies && trees.length <= 1 ? (
+          active && (
+            <Link
+              href="/tree"
+              className="tree-switch fixed-family"
+              title={active.name}
+            >
+              <span className="tree-symbol">
+                <TreeDeciduous size={17} />
+              </span>
+              <span>
+                <small>GIA PHẢ</small>
+                <strong>{active.name}</strong>
+              </span>
+            </Link>
+          )
+        ) : (
+          <details key={active?.id} className="tree-switch">
+            <summary>
+              <span className="tree-symbol">
+                <TreeDeciduous size={17} />
+              </span>
+              <span>
+                <small>GIA PHẢ ĐANG MỞ</small>
+                <strong>{active?.name ?? "Chọn gia phả"}</strong>
+              </span>
+              <ChevronsUpDown size={15} />
+            </summary>
+            <div className="switch-pop">
+              {trees.map((tree) => (
+                <form key={tree.id} action={selectTree}>
+                  <input type="hidden" name="tree" value={tree.id} />
+                  <button>{tree.name}</button>
+                </form>
+              ))}
+              {!restrictedFamilies && !sample && (
+                <Link href="/settings?new=1">Tạo gia phả</Link>
+              )}
+            </div>
+          </details>
+        )}
         <nav aria-label="Điều hướng chính">
           {groups.map((group) => (
             <section key={group.label}>
