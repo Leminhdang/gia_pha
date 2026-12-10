@@ -55,6 +55,8 @@ type MemberNode = Node<
     active: boolean;
     branchMode: boolean;
     centered: boolean;
+    tone: number;
+    inLaw: boolean;
     childControl?: { label: string; open: boolean; toggle: () => void };
   },
   "member"
@@ -69,10 +71,13 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
     active,
     branchMode,
     centered,
+    tone,
+    inLaw,
     childControl,
   } = data;
   return (
     <div
+      data-tone={tone}
       className={
         "flow-card " +
         person.gender +
@@ -98,6 +103,15 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
         <span className="flow-generation">
           {generation ? "Đời " + generation : "Chưa rõ đời"}
         </span>
+        {inLaw && (
+          <span className="flow-inlaw" title="Kết hôn vào dòng họ">
+            {person.gender === "female"
+              ? "Dâu"
+              : person.gender === "male"
+                ? "Rể"
+                : "Phối ngẫu"}
+          </span>
+        )}
         {branch && !childControl && (
           <span className="flow-branch" title={branch}>
             {branch}
@@ -133,8 +147,14 @@ function UnionNode({ data }: NodeProps<Node<{ horizontal: boolean }>>) {
   return (
     <div className="union-dot" title="Liên kết gia đình">
       <Handle
+        id="a"
         type="target"
-        position={data.horizontal ? Position.Left : Position.Top}
+        position={data.horizontal ? Position.Top : Position.Left}
+      />
+      <Handle
+        id="b"
+        type="target"
+        position={data.horizontal ? Position.Bottom : Position.Right}
       />
       <Handle
         type="source"
@@ -305,6 +325,8 @@ function Graph({
             hit: Boolean(query && box.person.normalized_name.includes(query)),
             active: selected === box.id,
             centered: mode === "nearby" && box.id === center,
+            tone: box.tone ?? 0,
+            inLaw: Boolean(box.inLaw),
             childControl: childControl(box.id),
             branchMode:
               highlight && (ancestry.has(box.id) || descendants.has(box.id)),
@@ -330,12 +352,9 @@ function Graph({
       ...line,
       type: "smoothstep",
       style: {
-        stroke: path
-          ? "#b99553"
-          : line.type === "union"
-            ? "#b2a16f"
-            : "#8aa396",
-        strokeWidth: path ? 3 : 1.7,
+        stroke: path ? "#b99553" : `var(--tone-${line.tone})`,
+        strokeOpacity: path || line.type !== "union" ? 1 : 0.7,
+        strokeWidth: path ? 3 : 2,
         strokeDasharray: ["biological", "union"].includes(line.type)
           ? undefined
           : "5 4",
@@ -670,6 +689,8 @@ function Graph({
                   key={frame.id}
                   className="family-frame"
                   data-tone={frame.tone}
+                  data-kind={frame.kind}
+                  data-align={frame.align}
                   style={{
                     left: frame.x,
                     top: frame.y,
@@ -692,7 +713,9 @@ function Graph({
               pannable
               zoomable
               nodeColor={(node) =>
-                node.type === "union" ? "#b99553" : "#7d9d88"
+                node.type === "union"
+                  ? "var(--tone-0)"
+                  : `var(--tone-${(node.data as { tone?: number }).tone ?? 0})`
               }
               maskColor="rgba(39,68,54,.12)"
               ariaLabel="Bản đồ thu nhỏ"
@@ -858,6 +881,15 @@ function Graph({
         <span>
           <b /> Gia đình
         </span>
+        {layout.lineages.length > 0 && (
+          <span className="legend-lineages" aria-label="Màu theo nhánh">
+            {layout.lineages.map((item) => (
+              <span key={item.id} data-tone={item.tone} title={item.label}>
+                <em /> {item.label}
+              </span>
+            ))}
+          </span>
+        )}
         <span className="legend-total">
           {visible.length} / {people.length} thành viên
         </span>

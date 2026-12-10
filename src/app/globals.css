@@ -13,6 +13,13 @@
   --gold: #b99553;
   --brown: #795548;
   --graph-dot: #d5d9cb;
+  --tone-0: #b99553;
+  --tone-1: #4f8f6d;
+  --tone-2: #5f87b5;
+  --tone-3: #c0774f;
+  --tone-4: #9273a8;
+  --tone-5: #3f9a9c;
+  --tone-6: #8f9640;
   --shadow: 0 2px 4px #273d2a07;
   color-scheme: light;
 }
@@ -29,6 +36,13 @@
   --gold: #dbb777;
   --brown: #d0ac90;
   --graph-dot: #4b5a4e;
+  --tone-0: #d6b475;
+  --tone-1: #7dbb98;
+  --tone-2: #8fb1d8;
+  --tone-3: #dc9a76;
+  --tone-4: #b89bcb;
+  --tone-5: #6cc2c3;
+  --tone-6: #b5bc66;
   --shadow: 0 2px 4px #0003;
   color-scheme: dark;
 }
@@ -1257,39 +1271,66 @@ pre {
   z-index: -1;
   pointer-events: none;
 }
+/* One colour per branch of the clan: frames, connectors, generation chips and the legend share it. */
+[data-tone="0"] {
+  --lineage: var(--tone-0);
+}
+[data-tone="1"] {
+  --lineage: var(--tone-1);
+}
+[data-tone="2"] {
+  --lineage: var(--tone-2);
+}
+[data-tone="3"] {
+  --lineage: var(--tone-3);
+}
+[data-tone="4"] {
+  --lineage: var(--tone-4);
+}
+[data-tone="5"] {
+  --lineage: var(--tone-5);
+}
+[data-tone="6"] {
+  --lineage: var(--tone-6);
+}
 .family-frame {
-  --frame-ink: #38634f;
-  --frame-color: #769f89;
   position: absolute;
-  border: 1px solid color-mix(in srgb, var(--frame-color) 68%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--lineage) 55%, transparent);
   border-radius: 17px;
-  background: color-mix(in srgb, var(--frame-color) 14%, var(--bg));
+  background: color-mix(in srgb, var(--lineage) 13%, var(--bg));
 }
-.family-frame[data-tone="1"] {
-  --frame-ink: #725623;
-  --frame-color: #c4a361;
-}
-.family-frame[data-tone="2"] {
-  --frame-ink: #475e79;
-  --frame-color: #8da7c1;
+.family-frame[data-kind="siblings"] {
+  border-style: dashed;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--lineage) 5%, transparent);
 }
 .family-frame > span {
   position: absolute;
   top: 6px;
   left: 12px;
   max-width: calc(100% - 24px);
-  padding: 1px 7px;
+  padding: 1px 8px 1px 7px;
   border-radius: 6px;
-  color: var(--frame-ink);
+  color: color-mix(in srgb, var(--lineage) 62%, var(--ink));
   background: var(--paper);
+  box-shadow: inset 3px 0 0 var(--lineage);
   font-size: 11px;
   font-weight: 750;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.family-frame[data-align="end"] > span {
+  left: auto;
+  right: 12px;
+}
+.family-frame[data-kind="siblings"] > span {
+  font-weight: 650;
+  box-shadow: none;
+  background: transparent;
+}
 [data-theme="dark"] .family-frame > span {
-  color: var(--frame-color);
+  color: var(--lineage);
 }
 .flow-card {
   --card-accent: #478269;
@@ -1357,11 +1398,24 @@ pre {
 }
 .flow-generation {
   flex: none;
-  padding: 1px 6px;
+  padding: 1px 6px 1px 5px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--card-accent) 16%, var(--paper));
+  background: color-mix(
+    in srgb,
+    var(--lineage, var(--card-accent)) 18%,
+    var(--paper)
+  );
+  box-shadow: inset 3px 0 0 var(--lineage, var(--card-accent));
   color: var(--ink);
   font-weight: 700;
+}
+.flow-inlaw {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-weight: 650;
 }
 .flow-branch {
   min-width: 0;
@@ -1411,6 +1465,19 @@ pre {
 }
 .legend-total {
   margin-left: auto;
+}
+.graph-legend .legend-lineages {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.legend-lineages em {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--lineage);
 }
 .graph-drawer {
   position: absolute;

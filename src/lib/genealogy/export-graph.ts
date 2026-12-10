@@ -20,20 +20,25 @@ export function graphSvg(name: string, layout: Layout, horizontal: boolean) {
     200,
     ...layout.boxes.map((b) => b.y + b.height + 119),
   );
-  const frameColors = [
-    ["#e7eee2", "#769f89"],
-    ["#f4ead0", "#c4a361"],
-    ["#e9eef1", "#8da7c1"],
+  const toneColors = [
+    ["#f4ecd9", "#b99553"],
+    ["#e4efe8", "#4f8f6d"],
+    ["#e6edf5", "#5f87b5"],
+    ["#f6e7de", "#c0774f"],
+    ["#efe8f3", "#9273a8"],
+    ["#e0f0f0", "#3f9a9c"],
+    ["#eff0df", "#8f9640"],
   ];
   const frames = layout.frames
     .map((frame) => {
-      const [fill, stroke] = frameColors[frame.tone];
+      const [fill, stroke] = toneColors[frame.tone] ?? toneColors[0];
+      const siblings = frame.kind === "siblings";
       const maxLabel = Math.floor((frame.width - 24) / 7);
       const label =
         frame.label.length > maxLabel
           ? frame.label.slice(0, maxLabel - 1) + "…"
           : frame.label;
-      return `<g transform="translate(${frame.x} ${frame.y})"><rect width="${frame.width}" height="${frame.height}" rx="16" fill="${fill}" stroke="${stroke}"/><text x="12" y="17" font-size="11" font-weight="bold">${esc(label)}</text></g>`;
+      return `<g transform="translate(${frame.x} ${frame.y})"><rect width="${frame.width}" height="${frame.height}" rx="16" fill="${siblings ? "none" : fill}" stroke="${stroke}"${siblings ? ' stroke-dasharray="6 5"' : ""}/><text x="${frame.align === "end" ? frame.width - 12 : 12}" y="17" font-size="11" font-weight="bold"${frame.align === "end" ? ' text-anchor="end"' : ""}>${esc(label)}</text></g>`;
     })
     .join("");
   const lines = layout.lines
@@ -47,7 +52,7 @@ export function graphSvg(name: string, layout: Layout, horizontal: boolean) {
       const path = horizontal
         ? `M${x1} ${y1} H${(x1 + x2) / 2} V${y2} H${x2}`
         : `M${x1} ${y1} V${(y1 + y2) / 2} H${x2} V${y2}`;
-      return `<path d="${path}" fill="none" stroke="#879c8a" stroke-width="2"${line.type === "biological" ? "" : ' stroke-dasharray="5 4"'}/>`;
+      return `<path d="${path}" fill="none" stroke="${(toneColors[line.tone] ?? toneColors[0])[1]}" stroke-width="2"${line.type === "biological" ? "" : ' stroke-dasharray="5 4"'}/>`;
     })
     .join("");
   const nodes = layout.boxes
