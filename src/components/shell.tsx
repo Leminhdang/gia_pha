@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
@@ -16,6 +17,7 @@ import {
   GitBranch,
   Image,
   LayoutDashboard,
+  LoaderCircle,
   LogOut,
   Menu,
   Moon,
@@ -61,6 +63,61 @@ const groups: { label: string; links: [string, string, LucideIcon][] }[] = [
     ],
   },
 ];
+
+function TreeSwitchMenu({
+  trees,
+  active,
+  canCreate,
+}: {
+  trees: { id: string; name: string }[];
+  active?: { id: string; name: string };
+  canCreate: boolean;
+}) {
+  const status = useFormStatus();
+  const nextTree = status.pending
+    ? trees.find((tree) => tree.id === status.data?.get("tree"))
+    : undefined;
+
+  return (
+    <details className="tree-switch" aria-busy={status.pending}>
+      <summary>
+        <span className="tree-symbol">
+          {status.pending ? (
+            <LoaderCircle className="spin" size={17} aria-hidden />
+          ) : (
+            <TreeDeciduous size={17} />
+          )}
+        </span>
+        <span>
+          <small role="status">
+            {status.pending ? "Đang chuyển gia phả…" : "GIA PHẢ ĐANG MỞ"}
+          </small>
+          <strong>{nextTree?.name ?? active?.name ?? "Chọn gia phả"}</strong>
+        </span>
+        <ChevronsUpDown size={15} />
+      </summary>
+      <div className="switch-pop">
+        {trees.map((tree) => (
+          <button
+            key={tree.id}
+            type="submit"
+            name="tree"
+            value={tree.id}
+            disabled={status.pending}
+          >
+            {nextTree?.id === tree.id && (
+              <LoaderCircle className="spin" size={15} aria-hidden />
+            )}
+            {tree.name}
+          </button>
+        ))}
+        {canCreate && !status.pending && (
+          <Link href="/settings?new=1">Tạo gia phả</Link>
+        )}
+      </div>
+    </details>
+  );
+}
 
 export function Shell({
   children,
@@ -160,29 +217,13 @@ export function Shell({
             </Link>
           )
         ) : (
-          <details key={active?.id} className="tree-switch">
-            <summary>
-              <span className="tree-symbol">
-                <TreeDeciduous size={17} />
-              </span>
-              <span>
-                <small>GIA PHẢ ĐANG MỞ</small>
-                <strong>{active?.name ?? "Chọn gia phả"}</strong>
-              </span>
-              <ChevronsUpDown size={15} />
-            </summary>
-            <div className="switch-pop">
-              {trees.map((tree) => (
-                <form key={tree.id} action={selectTree}>
-                  <input type="hidden" name="tree" value={tree.id} />
-                  <button>{tree.name}</button>
-                </form>
-              ))}
-              {!restrictedFamilies && !sample && (
-                <Link href="/settings?new=1">Tạo gia phả</Link>
-              )}
-            </div>
-          </details>
+          <form key={active?.id} action={selectTree}>
+            <TreeSwitchMenu
+              trees={trees}
+              active={active}
+              canCreate={!restrictedFamilies && !sample}
+            />
+          </form>
         )}
         <nav aria-label="Điều hướng chính">
           {groups.map((group) => (
