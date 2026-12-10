@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { demo } from "@/lib/genealogy/demo";
+import { generations, kinship, normalizeName } from "@/lib/genealogy/graph";
+import { layoutFamily } from "@/lib/genealogy/layout";
+import { dateAt, fromLunar, lunarDate, upcoming } from "@/lib/lunar";
+import {
+  exportCsv,
+  exportGedcom,
+  makeSnapshot,
+  parseImport,
+} from "@/lib/genealogy/portability";
+
+describe("Gia phả", () => {
+  it("tìm tên có hoặc không dấu", () =>
+    expect(normalizeName("  Đỗ  Nguyễn THỊ ")).toBe("do nguyen thi"));
+  it("tính đời theo dòng đã chọn, giữ người phối ngẫu ngoài dòng khi thiếu dữ liệu", () => {
+    const people = demo.people.map((p) => ({
+      ...p,
+      generation_override: null,
+    }));
+    const gen = generations(people, demo.edges, "demo-0");
+    expect(gen.get("demo-0")).toBe(1);
+    expect(gen.get("demo-2")).toBe(2);
+    expect(gen.get("demo-1")).toBeNull();
+  });
+  it("xác định ông nội và em ruột khi đủ dữ kiện", () => {
+    const find = (id: string) => demo.people.find((p) => p.id === id)!;
+    expect(
+      kinship(find("demo-8"), find("demo-0"), demo.people, demo.edges).title,
+    ).toBe("Ông nội");
+    const first = { ...find("demo-8"), sibling_order: 1 },
+      second = { ...find("demo-9"), sibling_order: 2 };
+    const result = kinship(first, second, demo.people, demo.edges);
+    expect(result.title).toBe("Em ruột");
+    expect(result.path).toHaveLength(3);
+  });
+  it("bố trí các thành viên và nút gia đình", () => {
+    const view = layoutFamily(
+      demo.people,
+      demo.edges,
+      demo.participants,
+      false,
+    );
+    expect(view.boxes.filter((b) => b.person)).toHaveLength(42);
+    expect(view.boxes.some((b) => !b.person)).toBe(true);
+    expect(new Set(view.lines.map((line) => line.id)).size).toBe(
+      view.lines.length,
+    );
+  });
+});
+describe("Lịch âm Việt Nam", () => {
+  it("đổi được ngày Tết và tháng sáu nhuận", () => {
+    expect(lunarDate(dateAt("2026-02-17"))).toEqual({
+      day: 1,
+      month: 1,
+      year: 2026,
+      leap: false,
+    });
+    expect(fromLunar({ day: 1, month: 6, year: 2025, leap: true })).toBe(
+      "2025-07-25",
+    );
+    expect(fromLunar({ day: 1, month: 6, year: 2026, leap: true })).toBeNull();
+  });
+  it("phân biệt ngày Tết Việt Nam và Trung Quốc năm 1985", () => {
+    expect(lunarDate(dateAt("1985-01-21"))).toEqual({
+      day: 1,
+      month: 1,
+      year: 1985,
+      leap: false,
+    });
+  });
+  it("lặp lại ngày giỗ đúng âm lịch", () => {
+    const event = { ...demo.events[0], lunar_day: 1, lunar_month: 1 };
+    expect(upcoming([event], {}, 10, "2026-02-10").map((e) => e.date)).toEqual([
+      "2026-02-17",
+    ]);
+  });
+});
+describe("Nhập xuất", () => {
+  it("đọc lại JSON, CSV và bản GEDCOM cơ bản", () => {
+    expect(
+      parseImport("coi-nguon.json", JSON.stringify(makeSnapshot(demo))).members,
+    ).toHaveLength(42);
+    expect(
+      parseImport("coi-nguon.csv", exportCsv(demo.people)).members,
+    ).toHaveLength(42);
+    expect(
+      parseImport("coi-nguon.ged", exportGedcom(demo)).members,
+    ).toHaveLength(42);
+  });
+  it("từ chối tệp có quan hệ tham chiếu sai", () => {
+    expect(() =>
+      parseImport(
+        "sample.json",
+        JSON.stringify({
+          version: 1,
+          members: [{ key: "a", full_name: "A" }],
+          edges: [{ parent: "a", child: "b", relationship_type: "biological" }],
+        }),
+      ),
+    ).toThrow("tham chiếu sai");
+  });
+});
