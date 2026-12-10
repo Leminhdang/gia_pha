@@ -56,7 +56,7 @@ test("chủ gia phả tạo cây, thêm thủy tổ và con, lưu sau khi tải 
     .getByLabel("Thủy tổ dùng để tính thế hệ")
     .selectOption({ label: "Nguyễn Văn Thủy Tổ" });
   await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Đã lưu");
+  await expect(page.getByRole("status").filter({ hasText: "Đã lưu" })).toContainText("Đã lưu");
   await page.goto(rootUrl);
   await page.getByRole("link", { name: "Xem trên cây" }).click();
   await page.getByRole("button", { name: "Chỉnh sửa", exact: true }).click();
@@ -68,27 +68,50 @@ test("chủ gia phả tạo cây, thêm thủy tổ và con, lưu sau khi tải 
   await page.getByRole("link", { name: "Xem hồ sơ", exact: true }).click();
   await expect(page.getByText("Cụ Thủy Tổ", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Xem trên cây" }).click();
-  await page.getByRole("link", { name: "Thêm vợ/chồng", exact: true }).click();
-  await page.getByLabel("Họ và tên").fill("Trần Thị Bạn Đời");
   await page
-    .getByRole("button", { name: "Thêm thành viên", exact: true })
+    .getByRole("button", { name: "Thêm vợ/chồng", exact: true })
     .click();
+  const spouse = page.getByRole("dialog", { name: "Thêm vợ/chồng" });
+  await spouse.getByLabel("Họ và tên").fill("Trần Thị Bạn Đời");
+  await spouse
+    .getByRole("button", { name: "Thêm vợ/chồng", exact: true })
+    .click();
+  await expect(spouse).toBeHidden();
   await expect(
-    page.getByRole("heading", { name: "Trần Thị Bạn Đời" }),
+    page.locator(".flow-card").getByText("Trần Thị Bạn Đời", { exact: true }),
   ).toBeVisible();
-  await page.goto(rootUrl);
-  await page.getByRole("link", { name: "Xem trên cây" }).click();
-  await page.getByRole("link", { name: "Thêm con gái", exact: true }).click();
-  await page.getByLabel("Họ và tên").fill("Nguyễn Thị Con");
+
   await page
-    .getByRole("button", { name: "Thêm thành viên", exact: true })
+    .getByRole("button", { name: /Thêm thành viên vào Gia đình/ })
     .click();
+  const child = page.getByRole("dialog", { name: "Thêm con" });
+  await expect(child.getByText(/Nguyễn Văn Thủy Tổ/)).toBeVisible();
+  await child
+    .getByRole("button", { name: "Đóng biểu mẫu thêm thành viên" })
+    .click();
+
+  await page.getByRole("button", { name: /Thêm con cho .*Thủy Tổ/ }).click();
+  await child.getByLabel("Họ và tên").fill("Nguyễn Thị Con");
+  await child.getByLabel("Giới tính").selectOption("female");
+  await child.getByRole("button", { name: "Thêm con", exact: true }).click();
+  await expect(child).toBeHidden();
+  await expect(page).toHaveURL(/\/tree\?focus=/);
   await expect(
-    page.getByRole("heading", { name: "Nguyễn Thị Con" }),
+    page.locator(".flow-card").getByText("Nguyễn Thị Con", { exact: true }),
   ).toBeVisible();
+  await page
+    .locator(".flow-card")
+    .getByText("Nguyễn Thị Con", { exact: true })
+    .click();
+  await page.getByRole("link", { name: "Xem hồ sơ", exact: true }).click();
+  await expect(page).toHaveURL(/\/members\/[^/?]+/);
+
   await page.reload();
   await page.getByRole("link", { name: "Gia đình", exact: true }).click();
   await expect(
     page.getByRole("link", { name: /Nguyễn Văn Thủy Tổ/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Trần Thị Bạn Đời/ }),
   ).toBeVisible();
 });

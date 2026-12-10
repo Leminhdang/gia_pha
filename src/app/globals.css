@@ -1304,7 +1304,7 @@ pre {
   border-radius: 22px;
   background: color-mix(in srgb, var(--lineage) 5%, transparent);
 }
-.family-frame > span {
+.family-frame > :is(span, button) {
   position: absolute;
   top: 6px;
   left: 12px;
@@ -1320,16 +1320,16 @@ pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.family-frame[data-align="end"] > span {
+.family-frame[data-align="end"] > :is(span, button) {
   left: auto;
   right: 12px;
 }
-.family-frame[data-kind="siblings"] > span {
+.family-frame[data-kind="siblings"] > :is(span, button) {
   font-weight: 650;
   box-shadow: none;
   background: transparent;
 }
-[data-theme="dark"] .family-frame > span {
+[data-theme="dark"] .family-frame > :is(span, button) {
   color: var(--lineage);
 }
 .flow-card {
@@ -1921,4 +1921,39 @@ pre {
 
 .tree-shell:not(.tree-full) .graph-body-nearby {
   height: clamp(400px, 58dvh, 700px);
+}
+
+.family-frame > .family-frame-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.family-frame-action span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.family-frame > .family-frame-action:hover {
+  background: var(--soft);
+}
+.union-add-child {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--green);
+  cursor: pointer;
+}
+.union-add-child:hover {
+  background: var(--soft);
+}
+.tree-relative-dialog {
+  max-width: 30rem;
 }

@@ -230,6 +230,92 @@ export async function loadTreePersonContact(tree: string, person: string) {
   }
 }
 
+export async function addTreeRelative(
+  _: Answer,
+  form: FormData,
+): Promise<Answer> {
+  const ctx = await context();
+  const tree = ctx.active?.id;
+  if (
+    ctx.sample ||
+    !tree ||
+    ctx.active?.role === "viewer" ||
+    value(form, "tree_id") !== tree
+  ) {
+    return { error: denied };
+  }
+  const parsed = z
+    .object({
+      full_name: z.string().min(1).max(150),
+      gender: z.enum(["male", "female", "unknown"]),
+      birth_year: integers(1, 9999),
+      relation: z.enum(["spouse", "child"]),
+      anchor: uuid.nullable(),
+      union: uuid.nullable(),
+    })
+    .safeParse({
+      full_name: value(form, "full_name"),
+      gender: value(form, "gender"),
+      birth_year: int(form, "birth_year"),
+      relation: value(form, "relation"),
+      anchor: nullable(form, "anchor"),
+      union: nullable(form, "union"),
+    });
+  if (!parsed.success) return { error: invalid };
+  const { relation, anchor, union, ...person } = parsed.data;
+  const record = {
+    ...person,
+    birth_date_precision: person.birth_year ? "year" : "unknown",
+    death_date_precision: "unknown",
+    living_status: "unknown",
+    privacy_level: "family",
+  };
+  const db = await database();
+  if (union) {
+    if (relation !== "child" || anchor) return { error: invalid };
+    const participants = await db
+      .from("union_participants")
+      .select("member_id")
+      .eq("family_tree_id", tree)
+      .eq("union_id", union);
+    if (participants.error) return dbError(participants.error);
+    if (participants.data.length !== 2)
+      return { error: "Không tìm thấy cặp cha mẹ trong gia đình này." };
+    // The import RPC creates the child and links both existing parents in one transaction.
+    // The graph resolves an unambiguous parent pair back to its existing union.
+    const parents = participants.data.map(({ member_id }, index) => ({
+      key: "parent" + index,
+      existing: member_id,
+    }));
+    const result = await db.rpc("import_core", {
+      tree,
+      payload: {
+        members: [...parents, { key: "child", ...record }],
+        edges: parents.map(({ key }) => ({
+          parent: key,
+          child: "child",
+          relationship_type: "biological",
+        })),
+        unions: [],
+      },
+    });
+    if (result.error) return dbError(result.error);
+  } else {
+    if (!anchor) return { error: invalid };
+    const result = await db.rpc("edit_person", {
+      tree,
+      person: null,
+      version: null,
+      record_data: record,
+      anchor,
+      relation,
+    });
+    if (result.error) return dbError(result.error);
+  }
+  revalidatePath("/", "layout");
+  return { message: "Đã thêm thành viên." };
+}
+
 export async function mutate(_: Answer, form: FormData): Promise<Answer> {
   const ctx = await context();
   const op = value(form, "op");
