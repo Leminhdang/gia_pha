@@ -43,6 +43,11 @@ import type { Dataset, Person } from "@/types/domain";
 import { Avatar, life, statusNames, Empty } from "./common";
 import { ActionForm } from "./forms";
 import { TreePersonDialog } from "./tree-person-dialog";
+import {
+  TreeRelativeDialog,
+  type RelativeDraft,
+  type RelativeTarget,
+} from "./tree-relative-dialog";
 import "@xyflow/react/dist/style.css";
 
 type MemberNode = Node<
@@ -143,9 +148,32 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
     </div>
   );
 }
-function UnionNode({ data }: NodeProps<Node<{ horizontal: boolean }>>) {
+function UnionNode({
+  data,
+}: NodeProps<
+  Node<{
+    horizontal: boolean;
+    addChild?: { label: string; open: () => void };
+  }>
+>) {
   return (
-    <div className="union-dot" title="Liên kết gia đình">
+    <div
+      className="union-dot"
+      title={data.addChild?.label ?? "Liên kết gia đình"}
+    >
+      {data.addChild && (
+        <button
+          className="union-add-child nodrag nopan"
+          type="button"
+          aria-label={data.addChild.label}
+          onClick={(event) => {
+            event.stopPropagation();
+            data.addChild?.open();
+          }}
+        >
+          <Plus size={12} />
+        </button>
+      )}
       <Handle
         id="a"
         type="target"
@@ -190,6 +218,7 @@ function Graph({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [drawer, setDrawer] = useState(Boolean(focusId));
   const [editing, setEditing] = useState<string | null>(null);
+  const [relative, setRelative] = useState<RelativeDraft | null>(null);
   const [horizontal, setHorizontal] = useState(false);
   const [mode, setMode] = useState<Mode>("nearby");
   const [branch, setBranch] = useState("");
@@ -307,9 +336,66 @@ function Graph({
       layoutFamily(visible, data.edges, data.participants, horizontal, people),
     [visible, data.edges, data.participants, horizontal, people],
   );
+  const writable = !sample && data.role !== "viewer";
+  const byPerson = new Map(people.map((member) => [member.id, member]));
+  const unionTargets = new Map<string, RelativeTarget>();
+  const unionMembers = new Map<string, string[]>();
+  for (const participant of data.participants) {
+    if (!byPerson.has(participant.member_id)) continue;
+    const members = unionMembers.get(participant.union_id) ?? [];
+    members.push(participant.member_id);
+    unionMembers.set(participant.union_id, members);
+  }
+  for (const [id, memberIds] of unionMembers) {
+    if (memberIds.length !== 2) continue;
+    unionTargets.set(id, {
+      id,
+      memberIds,
+      label: memberIds
+        .map((member) => byPerson.get(member)!.full_name)
+        .join(" và "),
+    });
+  }
+  function addChild(targets: RelativeTarget[]) {
+    if (targets.length) setRelative({ relation: "child", targets });
+  }
+  function addSpouse(member: Person) {
+    setRelative({
+      relation: "spouse",
+      targets: [
+        { id: member.id, memberIds: [member.id], label: member.full_name },
+      ],
+    });
+  }
+  function frameTargets(
+    frame: (typeof layout.frames)[number],
+  ): RelativeTarget[] {
+    if (frame.memberIds) {
+      return [...unionTargets.values()].filter((target) =>
+        target.memberIds.every((member) => frame.memberIds!.includes(member)),
+      );
+    }
+    const recorded = frame.unionId && unionTargets.get(frame.unionId);
+    if (recorded) return [recorded];
+    if (frame.parentIds?.length === 2) {
+      return [...unionTargets.values()].filter((target) =>
+        target.memberIds.every((member) => frame.parentIds!.includes(member)),
+      );
+    }
+    if (frame.parentIds?.length === 1) {
+      const parent = byPerson.get(frame.parentIds[0]);
+      if (parent)
+        return [
+          { id: parent.id, memberIds: [parent.id], label: parent.full_name },
+        ];
+    }
+    return [];
+  }
   const branches = new Map(data.branches.map((b) => [b.id, b.name]));
-  const nodes: Node[] = layout.boxes.map((box) =>
-    box.person
+  const nodes: Node[] = layout.boxes.map((box) => {
+    const union =
+      !box.person && writable ? unionTargets.get(box.id.slice(2)) : undefined;
+    return box.person
       ? {
           id: box.id,
           type: "member",
@@ -338,11 +424,17 @@ function Graph({
           position: { x: box.x, y: box.y },
           width: 10,
           height: 10,
-          data: { horizontal },
+          data: {
+            horizontal,
+            addChild: union && {
+              label: "Thêm con cho " + union.label,
+              open: () => addChild([union]),
+            },
+          },
           selectable: false,
           focusable: false,
-        },
-  );
+        };
+  });
   const edges: Edge[] = layout.lines.map((line) => {
     const path =
       highlight &&
@@ -445,7 +537,7 @@ function Graph({
       setFull(!full);
     }
   }
-  const writable = !sample && data.role !== "viewer";
+
   return (
     <div
       className={`tree-shell panel ${full ? "tree-full" : ""}`}
@@ -698,7 +790,22 @@ function Graph({
                     height: frame.height,
                   }}
                 >
-                  <span title={frame.label}>{frame.label}</span>
+                  {writable && frameTargets(frame).length ? (
+                    <button
+                      className="family-frame-action nodrag nopan"
+                      type="button"
+                      title={"Thêm thành viên · " + frame.label}
+                      aria-label={"Thêm thành viên vào " + frame.label}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        addChild(frameTargets(frame));
+                      }}
+                    >
+                      <Plus size={12} /> <span>{frame.label}</span>
+                    </button>
+                  ) : (
+                    <span title={frame.label}>{frame.label}</span>
+                  )}
                 </div>
               ))}
             </div>
@@ -771,6 +878,15 @@ function Graph({
                   </button>
                 )}
               </div>
+              {writable && (
+                <button
+                  className="button secondary"
+                  type="button"
+                  onClick={() => addSpouse(person)}
+                >
+                  <Plus size={15} /> Thêm vợ/chồng
+                </button>
+              )}
               <div className="drawer-links">
                 {mode !== "nearby" || person.id !== center ? (
                   <button type="button" onClick={() => showNearby(person.id)}>
@@ -827,7 +943,6 @@ function Graph({
                       [
                         ["parent", "male", "Thêm cha"],
                         ["parent", "female", "Thêm mẹ"],
-                        ["spouse", "unknown", "Thêm vợ/chồng"],
                         ["child", "male", "Thêm con trai"],
                         ["child", "female", "Thêm con gái"],
                         ["child", "unknown", "Thêm con"],
@@ -866,6 +981,18 @@ function Graph({
           data={data}
           person={editedPerson}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {writable && relative && (
+        <TreeRelativeDialog
+          tree={data.family.id}
+          draft={relative}
+          onClose={() => setRelative(null)}
+          onSaved={(memberIds) => {
+            setRelative(null);
+            setExpanded((current) => new Set([...current, ...memberIds]));
+            fit();
+          }}
         />
       )}
       <div className="graph-legend">

@@ -23,6 +23,9 @@ export type FamilyFrame = {
   tone: number;
   /** household: a couple drawn together; siblings: children whose parents are hidden. */
   kind: "household" | "siblings";
+  memberIds?: string[];
+  parentIds?: string[];
+  unionId?: string;
   /** Puts the label in the corner away from the line that comes down from the parents. */
   align: "start" | "end";
 };
@@ -165,6 +168,18 @@ export function layoutFamily(
     if (byPerson.has(member_id)) push(familyUnions, union_id, member_id);
     if (ids.has(member_id)) push(partners, union_id, member_id);
   }
+  const unionsByPair = new Map<string, string[]>();
+  const keyForPair = (pair: Iterable<string>) => [...pair].sort().join(",");
+  for (const [id, pair] of familyUnions)
+    if (pair.length === 2) push(unionsByPair, keyForPair(pair), id);
+  function unionForChild(parents: Set<string>, recorded: Set<string | null>) {
+    if (recorded.size !== 1) return undefined;
+    const [union] = recorded;
+    if (union) return union;
+    if (parents.size !== 2) return undefined;
+    const candidates = unionsByPair.get(keyForPair(parents));
+    return candidates?.length === 1 ? candidates[0] : undefined;
+  }
   const lineage = lineages(
     byPerson,
     edges,
@@ -215,7 +230,7 @@ export function layoutFamily(
   }
   const home = new Map<string, { key: string; parents: string[] }>();
   for (const [child, set] of visibleParents) {
-    const [union] = visibleUnions.get(child)!;
+    const union = unionForChild(set, visibleUnions.get(child)!);
     const pair = union ? partners.get(union) : undefined;
     const together =
       visibleUnions.get(child)!.size === 1 &&
@@ -232,6 +247,10 @@ export function layoutFamily(
   // Households whose parents are filtered out, so their children still read as siblings.
   const hiddenHome = new Map<string, string>();
   const labels = new Map<string, string>();
+  const frameParents = new Map<
+    string,
+    { parentIds: string[]; unionId?: string }
+  >();
   {
     const parentIds = new Map<string, Set<string>>();
     const childUnions = new Map<string, Set<string | null>>();
@@ -246,9 +265,8 @@ export function layoutFamily(
     }
     for (const [child, set] of parentIds) {
       const unionIds = childUnions.get(child)!;
-      const [union] = unionIds;
-      const group =
-        unionIds.size === 1 && union ? familyUnions.get(union) : undefined;
+      const union = unionForChild(set, unionIds);
+      const group = union ? familyUnions.get(union) : undefined;
       const key = group?.length
         ? "children:" + union
         : "parents:" + [...set].sort().join(",");
@@ -258,6 +276,7 @@ export function layoutFamily(
         .map((person) => person.full_name);
       hiddenHome.set(child, key);
       labels.set(key, "Con của " + names.join(" và "));
+      frameParents.set(key, { parentIds: [...set], unionId: union });
     }
   }
 
@@ -434,6 +453,7 @@ export function layoutFamily(
         height: (horizontal ? span : personHeight) + 44,
         tone: item.tone,
         kind: "household",
+        memberIds: item.members.map((member) => member.id),
         align: !horizontal && item.members[0] === item.anchor ? "end" : "start",
       });
     }
@@ -499,6 +519,7 @@ export function layoutFamily(
       height: bottom - top + head + pad,
       tone: group.blocks[0].tone,
       kind: "siblings",
+      ...frameParents.get(group.key),
       align: "start",
     });
   }
@@ -535,7 +556,10 @@ export function layoutFamily(
     boxes.filter((box) => !box.person).map((box) => box.id),
   );
   for (const edge of links) {
-    const linked = edge.union_id ? "u:" + edge.union_id : "";
+    const parentHome = home.get(edge.child_id);
+    const linked = edge.union_id
+      ? "u:" + edge.union_id
+      : (parentHome?.key ?? "");
     const source = unionIds.has(linked) ? linked : edge.parent_id;
     const id = source + ":" + edge.child_id + ":" + edge.relationship_type;
     lines.push({
