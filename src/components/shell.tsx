@@ -112,7 +112,7 @@ function TreeSwitchMenu({
           </button>
         ))}
         {canCreate && !status.pending && (
-          <Link href="/settings?new=1">Tạo gia phả</Link>
+          <Link href="/settings?new=1">Tham gia hoặc tạo gia phả</Link>
         )}
       </div>
     </details>

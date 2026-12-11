@@ -14,6 +14,7 @@ import { kinship } from "@/lib/genealogy/graph";
 import { RichEditor, RichText } from "./rich-text";
 import { LunarConverter } from "./lunar-converter";
 import { ActionForm } from "./forms";
+import { JoinFamilyPanel } from "./join-family";
 import {
   dateLabel,
   Empty,
@@ -965,6 +966,9 @@ export function SettingsPage({
         title="Cài đặt gia phả"
         description="Thông tin gia phả, quyền truy cập và quy tắc lịch âm."
       />
+      {!sample && (!data || query.new) && (
+        <JoinFamilyPanel title="Tham gia gia phả có sẵn" />
+      )}
       {!restrictedFamilies && !sample && (!data || query.new) && (
         <section className="panel detail-panel">
           <h2>Tạo gia phả riêng tư</h2>
@@ -1058,13 +1062,38 @@ export function SettingsPage({
     </>
   );
 }
+export type Account = {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+  role: string;
+  status: string;
+  joined_at: string;
+};
+type ShareLink = {
+  id: string;
+  role: string;
+  expires_at: string | null;
+  use_count: number;
+  created_at: string;
+};
+type PendingInvite = {
+  id: string;
+  email: string;
+  role: string;
+  expires_at: string;
+};
 export function UsersPage({
   data,
   users,
+  links,
+  invites,
   sample,
 }: {
   data: Dataset;
-  users: { id: string; user_id: string; role: string; status: string }[];
+  users: Account[];
+  links: ShareLink[];
+  invites: PendingInvite[];
   sample: boolean;
 }) {
   const admin = !sample && ["owner", "admin"].includes(data.role);
@@ -1081,11 +1110,81 @@ export function UsersPage({
       ) : (
         <>
           <section className="panel detail-panel">
-            <h2>Mời người thân</h2>
+            <h2>Chia sẻ cho người thân</h2>
+            <p className="muted">
+              Tạo một liên kết rồi gửi vào nhóm Zalo hoặc Messenger của gia
+              đình. Ai mở liên kết chỉ cần tạo tài khoản rồi đăng nhập là vào
+              thẳng gia phả này, không phải tạo gia phả mới.
+            </p>
+            <ActionForm
+              op="shareLink"
+              tree={data.family.id}
+              label="Tạo liên kết chia sẻ"
+            >
+              <div className="form-grid">
+                <label>
+                  Quyền của người nhận
+                  <select name="role" defaultValue="viewer">
+                    <option value="viewer">Người xem</option>
+                    <option value="editor">Biên tập viên</option>
+                  </select>
+                </label>
+                <label>
+                  Hiệu lực
+                  <select name="days" defaultValue="30">
+                    <option value="7">7 ngày</option>
+                    <option value="30">30 ngày</option>
+                    <option value="90">90 ngày</option>
+                    <option value="365">1 năm</option>
+                    <option value="">Đến khi thu hồi</option>
+                  </select>
+                </label>
+              </div>
+            </ActionForm>
+            {links.length > 0 && (
+              <>
+                <h3>Liên kết đang hoạt động</h3>
+                <div className="share-list">
+                  {links.map((link) => (
+                    <div className="share-row" key={link.id}>
+                      <div>
+                        <strong>{roleNames[link.role]}</strong>
+                        <small className="muted">
+                          Tạo {dateLabel(link.created_at)} ·{" "}
+                          {link.expires_at
+                            ? "hết hạn " + dateLabel(link.expires_at)
+                            : "không hết hạn"}{" "}
+                          · {link.use_count} người đã tham gia
+                        </small>
+                      </div>
+                      <ActionForm
+                        op="revokeShareLink"
+                        tree={data.family.id}
+                        label="Thu hồi"
+                        confirm="Thu hồi liên kết này? Người đã tham gia vẫn giữ quyền, nhưng không ai vào thêm được bằng liên kết này."
+                      >
+                        <input type="hidden" name="id" value={link.id} />
+                      </ActionForm>
+                    </div>
+                  ))}
+                </div>
+                <p className="muted">
+                  Vì lý do bảo mật, liên kết chỉ hiện một lần khi tạo. Nếu làm
+                  mất, hãy tạo liên kết mới và thu hồi liên kết cũ.
+                </p>
+              </>
+            )}
+          </section>
+          <section className="panel detail-panel">
+            <h2>Mời theo email</h2>
+            <p className="muted">
+              Dành cho một người cụ thể: chỉ tài khoản dùng đúng email này mới
+              nhận được lời mời. Gửi liên kết tạo ra cho người đó.
+            </p>
             <ActionForm
               op="invite"
               tree={data.family.id}
-              label="Tạo liên kết mời"
+              label="Tạo lời mời"
             >
               <div className="form-grid">
                 <label>
@@ -1104,17 +1203,46 @@ export function UsersPage({
                 </label>
               </div>
             </ActionForm>
+            {invites.length > 0 && (
+              <>
+                <h3>Lời mời đang chờ</h3>
+                <div className="share-list">
+                  {invites.map((invite) => (
+                    <div className="share-row" key={invite.id}>
+                      <div>
+                        <strong>{invite.email}</strong>
+                        <small className="muted">
+                          {roleNames[invite.role]} · hết hạn{" "}
+                          {dateLabel(invite.expires_at)}
+                        </small>
+                      </div>
+                      <ActionForm
+                        op="revokeInvite"
+                        tree={data.family.id}
+                        label="Hủy lời mời"
+                        confirm={"Hủy lời mời gửi tới " + invite.email + "?"}
+                      >
+                        <input type="hidden" name="id" value={invite.id} />
+                      </ActionForm>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </section>
           <section className="panel detail-panel">
-            <h2>Tài khoản có quyền truy cập</h2>
+            <h2>Tài khoản có quyền truy cập ({users.length})</h2>
             {users.map((u) => (
-              <details key={u.id}>
+              <details key={u.user_id}>
                 <summary>
-                  {roleNames[u.role]} · {u.user_id}
+                  {u.full_name || u.email || u.user_id} ·{" "}
+                  {roleNames[u.role]}
+                  {u.status !== "active" && " · Đã tạm ngưng"}
                 </summary>
-                <p>
-                  {u.status === "active" ? "Đang hoạt động" : "Đã tạm ngưng"}
+                <p className="muted">
+                  {u.email} · tham gia {dateLabel(u.joined_at)}
                 </p>
+
                 {u.role !== "owner" &&
                   (data.role === "owner" || u.role !== "admin") && (
                     <ActionForm op="role" tree={data.family.id}>

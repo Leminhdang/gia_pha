@@ -233,7 +233,7 @@ describe("Quyền dữ liệu PostgreSQL", () => {
     await impersonate(viewer);
     await expect(
       db.query("select public.accept_invite($1)", [invited]),
-    ).rejects.toThrow("Lời mời không hợp lệ");
+    ).rejects.toThrow("Lời mời không dành cho email này");
     await impersonate(outsider);
     await db.query("select public.accept_invite($1)", [invited]);
     await impersonate(owner);
@@ -247,5 +247,118 @@ describe("Quyền dữ liệu PostgreSQL", () => {
         )
       ).rows,
     ).toEqual([{ user_id: editor }]);
+  });
+  it("cho người thân vào gia phả bằng liên kết chia sẻ và lời mời có mã", async () => {
+    const relative = "10000000-0000-4000-8000-000000000005";
+    const cousin = "10000000-0000-4000-8000-000000000006";
+    const unconfirmed = "10000000-0000-4000-8000-000000000007";
+    await db.exec("reset role");
+    await db.query(
+      "insert into auth.users(id,email,email_confirmed_at) values($1,'relative@example.test',now()),($2,'Cousin@Example.test',now()),($3,'new@example.test',null)",
+      [relative, cousin, unconfirmed],
+    );
+    const current = (
+      await db.query<{ user_id: string }>(
+        "select user_id from public.family_tree_users where family_tree_id=$1 and role='owner'",
+        [tree],
+      )
+    ).rows[0].user_id;
+    await impersonate(viewer);
+    await expect(
+      db.query("select public.make_share_link($1,'viewer',30)", [tree]),
+    ).rejects.toThrow("Bạn không có quyền");
+    await impersonate(current);
+    await expect(
+      db.query("select public.make_share_link($1,'admin',30)", [tree]),
+    ).rejects.toThrow("Liên kết chia sẻ chỉ cấp");
+    const link = (
+      await db.query<{ token: string }>(
+        "select public.make_share_link($1,'viewer',null) as token",
+        [tree],
+      )
+    ).rows[0].token;
+    const invited = (
+      await db.query<{ token: string }>(
+        "select public.make_invite($1,'cousin@example.test','editor') as token",
+        [tree],
+      )
+    ).rows[0].token;
+    await db.exec("reset role");
+    await db.exec("set role anon");
+    expect(
+      (await db.query("select * from public.invite_preview($1)", [link])).rows,
+    ).toEqual([{ tree_name: "Gia phả A", role: "viewer", email: null }]);
+    expect(
+      (await db.query("select * from public.invite_preview($1)", ["0".repeat(64)]))
+        .rows,
+    ).toEqual([]);
+    await impersonate(unconfirmed);
+    await expect(
+      db.query("select public.accept_invite($1)", [link]),
+    ).rejects.toThrow("Lời mời cần tài khoản đã xác nhận email");
+    await impersonate(relative);
+    expect(
+      (await db.query("select public.accept_invite($1) as id", [link])).rows,
+    ).toEqual([{ id: tree }]);
+    await impersonate(outsider);
+    await db.query("select public.accept_invite($1)", [link]);
+    expect(
+      (
+        await db.query<{ count: number }>(
+          "select count(*)::int as count from public.members where family_tree_id=$1",
+          [tree],
+        )
+      ).rows[0].count,
+    ).toBeGreaterThan(0);
+    await impersonate(cousin);
+    await expect(db.query("select public.claim_invites()")).rejects.toThrow();
+    expect(
+      (await db.query("select public.accept_invite($1) as id", [invited]))
+        .rows,
+    ).toEqual([{ id: tree }]);
+    expect(
+      (await db.query("select public.tree_role($1) as role", [tree])).rows,
+    ).toEqual([{ role: "editor" }]);
+    await expect(
+      db.query("select * from public.tree_accounts($1)", [tree]),
+    ).rejects.toThrow("Bạn không có quyền");
+    await impersonate(current);
+    const accounts = (
+      await db.query<{ email: string; role: string }>(
+        "select email,role from public.tree_accounts($1)",
+        [tree],
+      )
+    ).rows;
+    expect(accounts).toContainEqual({
+      email: "relative@example.test",
+      role: "viewer",
+    });
+    const links = (
+      await db.query<{ id: string; use_count: number }>(
+        "select id,use_count from public.share_links where family_tree_id=$1",
+        [tree],
+      )
+    ).rows;
+    expect(links.map((l) => l.use_count)).toEqual([1]);
+    await expect(
+      db.query("select token_hash from public.share_links"),
+    ).rejects.toThrow();
+    await db.query("select public.revoke_share_link($1,$2)", [
+      tree,
+      links[0].id,
+    ]);
+    await impersonate(unconfirmed);
+    await db.exec("reset role");
+    await db.query("update auth.users set email_confirmed_at=now() where id=$1", [
+      unconfirmed,
+    ]);
+    await impersonate(unconfirmed);
+    await expect(
+      db.query("select public.accept_invite($1)", [link]),
+    ).rejects.toThrow("Lời mời không hợp lệ hoặc đã hết hạn");
+    await impersonate(viewer);
+    expect(
+      (await db.query("select id from public.share_links")).rows,
+    ).toEqual([]);
   });
 });

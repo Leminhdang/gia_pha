@@ -20,9 +20,11 @@ import {
   Trash,
   UsersPage,
   editable,
+  type Account,
 } from "@/components/sections";
 import { BackupPage } from "@/components/backup";
 import { ActionForm } from "@/components/forms";
+import { JoinFamilyPanel } from "@/components/join-family";
 import { z } from "zod";
 
 const routes = new Set([
@@ -59,10 +61,13 @@ export default async function PrivatePage({
   const sample = ctx.sample;
   if (restrictedFamilies && !data)
     return (
-      <section className="panel detail-panel first-tree">
-        <h1>Bạn chưa có quyền xem gia phả</h1>
-        <p>Hãy dùng lời mời từ chủ gia phả và đăng nhập bằng email được mời.</p>
-      </section>
+      <>
+        <PageTitle
+          title="Bạn chưa có quyền xem gia phả"
+          description="Tài khoản của bạn chưa được thêm vào gia phả nào."
+        />
+        <JoinFamilyPanel title="Nhận lời mời vào gia phả" />
+      </>
     );
   if (path === "settings")
     return (
@@ -76,13 +81,20 @@ export default async function PrivatePage({
   if (!data)
     return (
       <>
-        <PageTitle title="Tổng quan gia phả" />
+        <PageTitle
+          title="Chào mừng bạn"
+          description="Tài khoản của bạn chưa thuộc gia phả nào."
+        />
+        <JoinFamilyPanel />
         <section className="panel detail-panel first-tree">
           <span className="stat-icon green">
             <TreeDeciduous size={24} />
           </span>
-          <h2>Tạo gia phả đầu tiên</h2>
-          <p>Thêm một gia phả riêng tư để bắt đầu ghi chép về dòng họ.</p>
+          <h2>Hoặc lập gia phả mới</h2>
+          <p>
+            Chỉ tạo khi bạn muốn bắt đầu một gia phả riêng. Để xem gia phả dòng
+            họ đã có, hãy dùng liên kết mời ở trên.
+          </p>
           <ActionForm op="createTree" label="Tạo gia phả">
             <label>
               Tên gia phả
@@ -144,18 +156,46 @@ export default async function PrivatePage({
       return <BackupPage data={data} sample={sample} />;
     case "settings/users": {
       const admin = !sample && ["owner", "admin"].includes(data.role);
-      const users = admin
-        ? await (
-            await database()
-          )
-            .from("family_tree_users")
-            .select("id,user_id,role,status")
-            .eq("family_tree_id", data.family.id)
-            .order("created_at")
-        : null;
-      if (users?.error) throw Error("Không thể tải người dùng.");
+      if (!admin)
+        return (
+          <UsersPage
+            data={data}
+            users={[]}
+            links={[]}
+            invites={[]}
+            sample={sample}
+          />
+        );
+      const db = await database();
+      const tree = data.family.id;
+      const moment = new Date().toISOString();
+      const [users, links, invites] = await Promise.all([
+        db.rpc("tree_accounts", { tree }),
+        db
+          .from("share_links")
+          .select("id,role,expires_at,use_count,created_at")
+          .eq("family_tree_id", tree)
+          .is("revoked_at", null)
+          .or(`expires_at.is.null,expires_at.gt."${moment}"`)
+          .order("created_at", { ascending: false }),
+        db
+          .from("invitations")
+          .select("id,email,role,expires_at,created_at")
+          .eq("family_tree_id", tree)
+          .is("accepted_at", null)
+          .gt("expires_at", moment)
+          .order("created_at", { ascending: false }),
+      ]);
+      if (users.error || links.error || invites.error)
+        throw Error("Không thể tải người dùng.");
       return (
-        <UsersPage data={data} users={users?.data ?? []} sample={sample} />
+        <UsersPage
+          data={data}
+          users={users.data as Account[]}
+          links={links.data}
+          invites={invites.data}
+          sample={sample}
+        />
       );
     }
   }

@@ -33,7 +33,7 @@ const { rows: relations } = await db.query(`
  order by t.relname,f.conname
 `);
 const { rows: functions } = await db.query(`
- select p.proname as name,p.proargnames as names,p.pronargs as arg_count,p.pronargdefaults as optional_count,t.typname as output,
+ select p.proname as name,p.proargnames as names,p.pronargs as arg_count,p.pronargdefaults as optional_count,p.proretset as many,t.typname as output,
  array(select pt.typname from unnest(p.proargtypes::oid[]) with ordinality a(id,ord) join pg_type pt on pt.oid=a.id order by a.ord)::text[] as types
  from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_type t on t.oid=p.prorettype
  where n.nspname='public' and t.typname<>'trigger'
@@ -56,12 +56,13 @@ for (const [table, fields] of tables) {
 }
 const rpcs = functions.map((f) => {
   const arg = f.names
-    ?.map(
+    ?.slice(0, f.arg_count)
+    .map(
       (name, i) =>
         `${name}${i >= f.arg_count - f.optional_count ? "?" : ""}: ${tsType(f.types[i])} | null`,
     )
     .join("; ");
-  return `      ${f.name}: { Args: ${arg ? `{ ${arg} }` : "Record<PropertyKey, never>"}; Returns: ${f.output === "void" ? "undefined" : tsType(f.output)} };`;
+  return `      ${f.name}: { Args: ${arg ? `{ ${arg} }` : "Record<PropertyKey, never>"}; Returns: ${f.output === "void" ? "undefined" : f.many ? `${f.output === "record" ? "Record<string, unknown>" : tsType(f.output)}[]` : tsType(f.output)} };`;
 });
 await writeFile(
   new URL("../src/types/database.generated.ts", import.meta.url),
