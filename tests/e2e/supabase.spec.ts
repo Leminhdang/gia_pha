@@ -12,8 +12,8 @@ test("chủ gia phả tạo cây, thêm thủy tổ và con, lưu sau khi tải 
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Mật khẩu").fill("KiemThu-CoiNguon!284");
   await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("kiểm tra email");
-  await page.goto("/login");
+  await expect(page).toHaveURL(/\/login\?registered=1/);
+  await expect(page.getByRole("status")).toContainText("Đăng ký thành công");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Mật khẩu").fill("KiemThu-CoiNguon!284");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();

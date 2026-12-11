@@ -1578,6 +1578,65 @@ pre {
 .first-tree {
   max-width: 540px;
 }
+.join-panel {
+  width: min(100%, 460px);
+  padding: 26px;
+  display: grid;
+  gap: 12px;
+}
+.join-panel h1 {
+  font-size: 1.45rem;
+}
+.join-tree {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--green);
+}
+.join-actions {
+  display: grid;
+  gap: 10px;
+}
+.join-actions .button {
+  justify-content: center;
+}
+.link-button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--green);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.copy-link {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.copy-link input {
+  flex: 1;
+  min-width: 0;
+}
+.share-list {
+  display: grid;
+  gap: 10px;
+}
+.share-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.share-row:first-child {
+  border-top: 0;
+}
+.share-row > div {
+  display: grid;
+  gap: 2px;
+}
 .skeleton {
   min-height: 112px;
   border-radius: 15px;

@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { configured } from "@/lib/supabase/config";
 import { database } from "@/lib/supabase/server";
 import { context, personContact } from "./data";
+import { inviteToken, joinFamily, rememberInvite } from "./membership";
 
 export type Answer = { error?: string; message?: string; link?: string };
 type DB = Awaited<ReturnType<typeof database>>;
@@ -66,20 +67,30 @@ export async function authAction(_: Answer, form: FormData): Promise<Answer> {
         };
   }
   if (!pass.success) return { error: "Mật khẩu phải từ 8 đến 72 ký tự." };
+  const invite = inviteToken(value(form, "invite"));
   if (mode === "register") {
     const name = value(form, "full_name");
     if (!name || name.length > 150) return { error: invalid };
-    const { error } = await db.auth.signUp({
+    const { data, error } = await db.auth.signUp({
       email: address.data,
       password: pass.data,
       options: {
-        data: { full_name: name },
+        // Kept on the account so the invitation survives email confirmation
+        // on another device or browser.
+        data: { full_name: name, ...(invite && { invite_token: invite }) },
         emailRedirectTo: appUrl() + "/auth/callback",
       },
     });
-    return error
-      ? { error: "Không thể đăng ký. Hãy kiểm tra thông tin hoặc thử lại sau." }
-      : { message: "Hãy kiểm tra email để xác nhận tài khoản." };
+    if (error)
+      return {
+        error: "Không thể đăng ký. Hãy kiểm tra thông tin hoặc thử lại sau.",
+      };
+    if (invite) await rememberInvite(invite);
+    if (!data.session)
+      // The Supabase project still has "Confirm email" turned on.
+      return { message: "Hãy kiểm tra email để xác nhận tài khoản." };
+    await db.auth.signOut();
+    redirect("/login?registered=1" + (invite ? "&invite=" + invite : ""));
   }
   if (mode !== "login") return { error: invalid };
   const { error } = await db.auth.signInWithPassword({
@@ -91,19 +102,17 @@ export async function authAction(_: Answer, form: FormData): Promise<Answer> {
       error:
         "Email hoặc mật khẩu chưa đúng, hoặc tài khoản chưa được xác nhận.",
     };
-  const jar = await cookies();
-  jar.delete("cn-demo");
-  const invite = jar.get("cn-invite")?.value;
-  if (invite) redirect("/join?token=" + encodeURIComponent(invite));
-  redirect(familyHome);
+  (await cookies()).delete("cn-demo");
+  redirect(await joinFamily(db, invite));
 }
 
-export async function signOut() {
+export async function signOut(form?: FormData) {
   if (configured) await (await database()).auth.signOut();
   const jar = await cookies();
   jar.delete("cn-demo");
   jar.delete("cn-tree");
-  redirect("/login");
+  const invite = form instanceof FormData && inviteToken(form.get("invite"));
+  redirect(invite ? "/login?invite=" + invite : "/login");
 }
 export async function selectTree(form: FormData) {
   const ctx = await context();
@@ -126,7 +135,8 @@ function dbError(error: { message: string; code?: string }): Answer {
     "Không tìm thấy",
     "Bạn không có quyền",
     "Không thể chuyển quyền",
-    "Lời mời không",
+    "Lời mời",
+    "Liên kết chia sẻ",
   ];
   if (known.some((prefix) => error.message.startsWith(prefix)))
     return { error: error.message };
@@ -768,12 +778,44 @@ export async function mutate(_: Answer, form: FormData): Promise<Answer> {
       tree,
       ...parsed.data,
     });
-    return error
-      ? dbError(error)
-      : {
-          message: "Đã tạo lời mời có hiệu lực trong 7 ngày.",
-          link: appUrl() + "/join?token=" + data,
-        };
+    if (error) return dbError(error);
+    revalidatePath("/settings/users");
+    return {
+      message:
+        "Đã tạo lời mời có hiệu lực trong 7 ngày. Gửi liên kết bên dưới cho người được mời.",
+      link: appUrl() + "/join?token=" + data,
+    };
+  } else if (op === "shareLink") {
+    if (!admin) return { error: denied };
+    const parsed = z
+      .object({
+        intended_role: z.enum(["viewer", "editor"]),
+        valid_days: z.union([z.literal(""), z.coerce.number().int()]),
+      })
+      .safeParse({
+        intended_role: value(form, "role"),
+        valid_days: value(form, "days"),
+      });
+    if (!parsed.success) return { error: invalid };
+    const { data, error } = await db.rpc("make_share_link", {
+      tree,
+      intended_role: parsed.data.intended_role,
+      valid_days: parsed.data.valid_days === "" ? null : parsed.data.valid_days,
+    });
+    if (error) return dbError(error);
+    revalidatePath("/settings/users");
+    return {
+      message:
+        "Đã tạo liên kết chia sẻ. Gửi liên kết này cho người thân qua Zalo, Messenger hoặc tin nhắn.",
+      link: appUrl() + "/join?token=" + data,
+    };
+  } else if (op === "revokeShareLink" || op === "revokeInvite") {
+    if (!admin || !id.success) return { error: denied };
+    issue = (
+      op === "revokeShareLink"
+        ? await db.rpc("revoke_share_link", { tree, link: id.data })
+        : await db.rpc("revoke_invite", { tree, invitation: id.data })
+    ).error;
   } else if (op === "role" || op === "transfer") {
     if (!admin || !id.success) return { error: denied };
     issue = (
@@ -794,26 +836,26 @@ export async function mutate(_: Answer, form: FormData): Promise<Answer> {
 
 export async function acceptInvite(_: Answer, form: FormData): Promise<Answer> {
   if (!configured) return { error: "Chưa cấu hình Supabase." };
-  const token = value(form, "token");
-  if (!/^[a-f0-9]{64}$/.test(token)) return { error: "Lời mời không hợp lệ." };
+  const token = inviteToken(value(form, "token"));
+  if (!token)
+    return {
+      error:
+        "Không đọc được liên kết mời. Hãy dán nguyên liên kết người quản lý gia phả gửi cho bạn.",
+    };
   const db = await database();
   const {
     data: { user },
   } = await db.auth.getUser();
-  const jar = await cookies();
   if (!user) {
-    jar.set("cn-invite", token, {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 600,
-    });
-    redirect("/login");
+    await rememberInvite(token);
+    redirect("/register?invite=" + token);
   }
   const { data, error } = await db.rpc("accept_invite", { token });
   if (error) return dbError(error);
+  const jar = await cookies();
   jar.delete("cn-invite");
   jar.delete("cn-demo");
   jar.set("cn-tree", data, { httpOnly: true, sameSite: "lax", path: "/" });
   redirect(familyHome);
 }
+

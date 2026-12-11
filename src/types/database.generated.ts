@@ -522,6 +522,34 @@ export type Database = {
 
         ];
       };
+      share_links: {
+        Row: {
+          id: string;
+          family_tree_id: string;
+          token_hash: string;
+          role: string;
+          created_by: string | null;
+          expires_at: string | null;
+          revoked_at: string | null;
+          use_count: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          family_tree_id: string;
+          token_hash: string;
+          role: string;
+          created_by?: string | null;
+          expires_at?: string | null;
+          revoked_at?: string | null;
+          use_count?: number;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["share_links"]["Row"]>;
+        Relationships: [
+          { foreignKeyName: "share_links_family_tree_id_fkey"; columns: ["family_tree_id"]; isOneToOne: false; referencedRelation: "family_trees"; referencedColumns: ["id"]; },
+        ];
+      };
       sources: {
         Row: {
           id: string;
@@ -612,12 +640,17 @@ export type Database = {
       edit_person_with_lunar: { Args: { tree: string | null; person: string | null; version: string | null; record_data: Json | null; details: Json | null; anchor: string | null; relation: string | null; memorial: Json | null; lunar_dates: Json | null }; Returns: string };
       export_tree_archive: { Args: { tree: string | null }; Returns: Json };
       import_core: { Args: { tree: string | null; payload: Json | null }; Returns: number };
+      invite_preview: { Args: { token: string | null }; Returns: Record<string, unknown>[] };
       make_invite: { Args: { tree: string | null; recipient: string | null; intended_role: string | null }; Returns: string };
+      make_share_link: { Args: { tree: string | null; intended_role: string | null; valid_days?: number | null }; Returns: string };
       member_visible: { Args: { tree: string | null; person: string | null }; Returns: boolean };
       register_media: { Args: { tree: string | null; metadata: Json | null; person?: string | null }; Returns: string };
       restore_member_revision: { Args: { tree: string | null; revision: string | null }; Returns: string };
+      revoke_invite: { Args: { tree: string | null; invitation: string | null }; Returns: undefined };
+      revoke_share_link: { Args: { tree: string | null; link: string | null }; Returns: undefined };
       storage_tree: { Args: { path: string | null }; Returns: string };
       transfer_tree: { Args: { tree: string | null; account: string | null }; Returns: undefined };
+      tree_accounts: { Args: { tree: string | null }; Returns: Record<string, unknown>[] };
       tree_role: { Args: { tree: string | null }; Returns: string };
     };
     Enums: Record<PropertyKey, never>;

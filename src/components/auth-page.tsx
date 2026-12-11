@@ -5,6 +5,9 @@ import { ArrowLeft, TreeDeciduous } from "lucide-react";
 import { AuthForm } from "@/components/forms";
 import { configured } from "@/lib/supabase/config";
 import { setDemo } from "@/server/actions";
+import { database } from "@/lib/supabase/server";
+import { inviteToken, invitePreview } from "@/server/membership";
+import { roleNames } from "@/components/common";
 
 export default async function AuthPage({
   params,
@@ -28,6 +31,12 @@ export default async function AuthPage({
     reset: "Quên mật khẩu",
     password: "Đặt lại mật khẩu",
   }[mode];
+  const invite =
+    configured && ["login", "register"].includes(mode)
+      ? inviteToken(query.invite)
+      : null;
+  const preview = invite ? await invitePreview(await database(), invite) : null;
+  const carry = invite ? "?invite=" + invite : "";
   return (
     <main className="auth-page">
       <div className="auth-side">
@@ -56,7 +65,9 @@ export default async function AuthPage({
           <h2>{title}</h2>
           {query.error && (
             <p role="alert" className="notice error">
-              Liên kết xác nhận không hợp lệ hoặc đã hết hạn.
+              Chưa mở được phiên từ liên kết xác nhận. Nếu bạn vừa bấm liên
+              kết trong email, email có thể đã được xác nhận: hãy đăng nhập
+              bằng email và mật khẩu vừa tạo.
             </p>
           )}
           {!configured && (
@@ -64,18 +75,37 @@ export default async function AuthPage({
               Chưa cấu hình Supabase. Bạn có thể khám phá gia phả hư cấu.
             </p>
           )}
-          {configured && <AuthForm mode={mode} />}
+          {mode === "login" && query.registered === "1" && (
+            <p role="status" className="notice success">
+              Đăng ký thành công. Hãy đăng nhập bằng email và mật khẩu vừa tạo.
+            </p>
+          )}
+          {preview && (
+            <p className="notice success">
+              Bạn đang nhận lời mời vào <strong>{preview.tree_name}</strong> với
+              vai trò {roleNames[preview.role] ?? preview.role}.
+              {preview.email && (
+                <>
+                  {" "}
+                  Hãy dùng email <strong>{preview.email}</strong>.
+                </>
+              )}
+            </p>
+          )}
+          {configured && <AuthForm mode={mode} invite={invite} />}
           <div className="auth-links">
             {mode === "login" ? (
               <>
-                <Link href="/register">Tạo tài khoản</Link>
+                <Link href={"/register" + carry}>Tạo tài khoản</Link>
                 <Link href="/forgot-password">Quên mật khẩu?</Link>
               </>
+            ) : mode === "register" ? (
+              <Link href={"/login" + carry}>Đã có tài khoản? Đăng nhập</Link>
             ) : (
               <Link href="/login">Về trang đăng nhập</Link>
             )}
           </div>
-          {!restrictedFamilies && (
+          {!restrictedFamilies && !invite && (
             <form action={setDemo}>
               <button className="button secondary">Xem gia phả mẫu</button>
             </form>

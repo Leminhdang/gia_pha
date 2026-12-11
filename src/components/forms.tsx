@@ -1,7 +1,12 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
+import {
+  useActionState,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "./ui/button";
-import { LoaderCircle } from "lucide-react";
+import { Check, Copy, LoaderCircle, Share2 } from "lucide-react";
 import { authAction, mutate, type Answer } from "@/server/actions";
 
 export function ActionForm({
@@ -97,16 +102,7 @@ export function ActionForm({
           {state.message}
         </p>
       )}
-      {state.link && (
-        <label>
-          Liên kết lời mời
-          <input
-            readOnly
-            value={state.link}
-            onFocus={(e) => e.target.select()}
-          />
-        </label>
-      )}
+      {state.link && <CopyLink link={state.link} />}
       <div>
         <Button disabled={pending}>
           {pending && <LoaderCircle className="spin" size={16} />}{" "}
@@ -116,7 +112,64 @@ export function ActionForm({
     </form>
   );
 }
-export function AuthForm({ mode }: { mode: string }) {
+const noSubscription = () => () => undefined;
+function CopyLink({ link }: { link: string }) {
+  const [copied, setCopied] = useState(false);
+  const canShare = useSyncExternalStore(
+    noSubscription,
+    () => typeof navigator.share === "function",
+    () => false,
+  );
+  return (
+    <div className="form-stack">
+      <label htmlFor="invite-link">Liên kết lời mời</label>
+      <div className="copy-link">
+        <input
+          id="invite-link"
+          readOnly
+          value={link}
+          onFocus={(e) => e.target.select()}
+        />
+        <button
+          type="button"
+          className="button secondary"
+          onClick={async () => {
+            await navigator.clipboard.writeText(link);
+            setCopied(true);
+          }}
+        >
+          {copied ? <Check size={16} /> : <Copy size={16} />}
+          {copied ? "Đã chép" : "Sao chép"}
+        </button>
+        {canShare && (
+          <button
+            type="button"
+            className="button secondary"
+            aria-label="Chia sẻ"
+            onClick={() =>
+              navigator
+                .share({
+                  title: "Lời mời vào gia phả",
+                  text: "Mời bạn xem gia phả dòng họ. Bấm liên kết để tạo tài khoản và vào xem:",
+                  url: link,
+                })
+                .catch(() => undefined)
+            }
+          >
+            <Share2 size={16} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+export function AuthForm({
+  mode,
+  invite,
+}: {
+  mode: string;
+  invite?: string | null;
+}) {
   return (
     <ActionForm
       action={authAction}
@@ -131,6 +184,7 @@ export function AuthForm({ mode }: { mode: string }) {
       }
     >
       <input type="hidden" name="mode" value={mode} />
+      {invite && <input type="hidden" name="invite" value={invite} />}
       {mode === "register" && (
         <label>
           Họ và tên

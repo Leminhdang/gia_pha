@@ -1,4 +1,4 @@
-import { familyHome } from "@/server/family-config";
+import { joinFamily } from "@/server/membership";
 import { NextRequest, NextResponse } from "next/server";
 import { configured } from "@/lib/supabase/config";
 import { database } from "@/lib/supabase/server";
@@ -10,7 +10,10 @@ export async function GET(request: NextRequest) {
     const { error } = await db.auth.exchangeCodeForSession(code);
     if (!error)
       return NextResponse.redirect(
-        new URL(reset ? "/forgot-password?reset=1" : familyHome, request.url),
+        new URL(
+          reset ? "/forgot-password?reset=1" : await joinFamily(db),
+          request.url,
+        ),
       );
   }
   return NextResponse.redirect(
