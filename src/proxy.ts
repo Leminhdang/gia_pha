@@ -17,7 +17,8 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await client.auth.getUser();
+  // Refreshes an expired session; a valid token is verified without calling the Auth server.
+  await client.auth.getClaims();
   return response;
 }
 export const config = {

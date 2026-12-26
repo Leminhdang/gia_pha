@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Download, Upload } from "lucide-react";
-import type { Dataset } from "@/types/domain";
+import type { DataFor } from "@/types/domain";
 import { importRecords } from "@/server/import";
 import { normalizeName } from "@/lib/genealogy/graph";
 import {
@@ -20,7 +20,7 @@ export function BackupPage({
   data,
   sample,
 }: {
-  data: Dataset;
+  data: DataFor<"people" | "edges" | "unions" | "participants">;
   sample: boolean;
 }) {
   const [preview, setPreview] = useState<ImportPayload | null>(null);

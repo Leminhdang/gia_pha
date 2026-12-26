@@ -94,11 +94,12 @@ export function life(p: Person) {
     .filter((x) => x !== null && x !== undefined)
     .join(" – ");
 }
+const dateFormat = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
 export function dateLabel(iso: string) {
-  return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(new Date(iso.length === 10 ? iso + "T05:00:00Z" : iso));
+  return dateFormat.format(new Date(iso.length === 10 ? iso + "T05:00:00Z" : iso));
 }

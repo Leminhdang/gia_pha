@@ -2,13 +2,11 @@ import { restrictedFamilies } from "@/server/family-config";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Plus, TreeDeciduous } from "lucide-react";
-import { context, dataset, personContact } from "@/server/data";
+import { auditTrail, context, dataset, personContact } from "@/server/data";
 import { database } from "@/lib/supabase/server";
 import { Dashboard } from "@/components/dashboard";
-import { FamilyGraph } from "@/components/tree";
 import { Empty, PageTitle } from "@/components/common";
 import { MemberList, PersonProfile, type Query } from "@/components/members";
-import { PersonForm } from "@/components/person-form";
 import {
   ActivityPage,
   Branches,
@@ -22,7 +20,7 @@ import {
   editable,
   type Account,
 } from "@/components/sections";
-import { BackupPage } from "@/components/backup";
+import { BackupPage, FamilyGraph, PersonForm } from "@/components/lazy";
 import { ActionForm } from "@/components/forms";
 import { JoinFamilyPanel } from "@/components/join-family";
 import { z } from "zod";
@@ -57,9 +55,9 @@ export default async function PrivatePage({
     route[0] === "members" &&
     (route.length === 2 || (route.length === 3 && route[2] === "edit"));
   if (!routes.has(path) && !memberRoute) notFound();
-  const [ctx, data] = await Promise.all([context(), dataset()]);
-  const sample = ctx.sample;
-  if (restrictedFamilies && !data)
+  const ctx = await context();
+  const { sample, active } = ctx;
+  if (restrictedFamilies && !active)
     return (
       <>
         <PageTitle
@@ -72,13 +70,13 @@ export default async function PrivatePage({
   if (path === "settings")
     return (
       <SettingsPage
-        data={data}
+        data={await dataset("people")}
         sample={sample}
         query={query}
         restrictedFamilies={Boolean(restrictedFamilies)}
       />
     );
-  if (!data)
+  if (!active)
     return (
       <>
         <PageTitle
@@ -105,9 +103,22 @@ export default async function PrivatePage({
       </>
     );
   switch (path) {
-    case "dashboard":
-      return <Dashboard data={data} sample={sample} />;
-    case "tree":
+    case "dashboard": {
+      const [data, audits] = await Promise.all([
+        dataset("people", "edges", "branches", "events"),
+        sample || active.role === "viewer" ? [] : auditTrail({ limit: 4 }),
+      ]);
+      return <Dashboard data={data!} audits={audits} sample={sample} />;
+    }
+    case "tree": {
+      const data = (await dataset(
+        "people",
+        "edges",
+        "branches",
+        "unions",
+        "participants",
+        "memberEvents",
+      ))!;
       return (
         <>
           <PageTitle
@@ -128,18 +139,30 @@ export default async function PrivatePage({
           />
         </>
       );
-    case "members":
+    }
+    case "members": {
+      const data = (await dataset("people", "edges", "branches"))!;
       return <MemberList data={data} query={query} sample={sample} />;
-    case "branches":
+    }
+    case "branches": {
+      const data = (await dataset("people", "branches"))!;
       return <Branches data={data} sample={sample} />;
-    case "relationships":
+    }
+    case "relationships": {
+      const data = (await dataset("people", "edges", "unions", "participants"))!;
       return <Relationships data={data} query={query} sample={sample} />;
-    case "calendar":
+    }
+    case "calendar": {
+      const data = (await dataset("people", "events"))!;
       return <Calendar data={data} query={query} sample={sample} />;
-    case "history":
+    }
+    case "history": {
+      const data = (await dataset("articles"))!;
       return <History data={data} sample={sample} />;
+    }
     case "gallery":
-    case "documents":
+    case "documents": {
+      const data = (await dataset("people", "media"))!;
       return (
         <MediaPage
           data={data}
@@ -148,13 +171,24 @@ export default async function PrivatePage({
           documents={path === "documents"}
         />
       );
-    case "activity":
-      return <ActivityPage data={data} sample={sample} />;
-    case "trash":
+    }
+    case "activity": {
+      const [data, audits] = await Promise.all([
+        dataset(),
+        auditTrail({ limit: 150, values: true }),
+      ]);
+      return <ActivityPage data={data!} audits={audits} sample={sample} />;
+    }
+    case "trash": {
+      const data = (await dataset("people", "media"))!;
       return <Trash data={data} sample={sample} />;
-    case "settings/backup":
+    }
+    case "settings/backup": {
+      const data = (await dataset("people", "edges", "unions", "participants"))!;
       return <BackupPage data={data} sample={sample} />;
+    }
     case "settings/users": {
+      const data = (await dataset())!;
       const admin = !sample && ["owner", "admin"].includes(data.role);
       if (!admin)
         return (
@@ -202,6 +236,25 @@ export default async function PrivatePage({
   if (memberRoute) {
     const creation = path === "members/new";
     const edit = route[2] === "edit";
+    const profile = !creation && !edit;
+    const tab = query.tab ?? "overview";
+    const [found, library, audits] = await Promise.all([
+      dataset(
+        "people",
+        "edges",
+        "branches",
+        "unions",
+        "participants",
+        "memberEvents",
+      ),
+      profile && ["photos", "files"].includes(tab)
+        ? dataset("media", "mediaLinks")
+        : null,
+      profile && tab === "audit" && z.uuid().safeParse(route[1]).success
+        ? auditTrail({ entity: route[1] })
+        : [],
+    ]);
+    const data = found!;
     if ((creation || edit) && !editable(data, sample))
       return (
         <section className="panel">
@@ -215,16 +268,26 @@ export default async function PrivatePage({
       admin && person && z.uuid().safeParse(person.id).success
         ? await personContact(data.family.id, person.id)
         : null;
-    if (person && !edit)
+    if (person && !edit) {
+      const linked = new Set(
+        library?.mediaLinks
+          .filter((link) => link.member_id === person.id)
+          .map((link) => link.media_id),
+      );
       return (
         <PersonProfile
           data={data}
           person={person}
-          tab={query.tab ?? "overview"}
+          tab={tab}
           sample={sample}
           details={contact}
+          audits={audits}
+          attached={(library?.media ?? []).filter(
+            (file) => !file.deleted_at && file.url && linked.has(file.id),
+          )}
         />
       );
+    }
     const relation = ["parent", "child", "spouse"].includes(
       query.relation ?? "",
     )

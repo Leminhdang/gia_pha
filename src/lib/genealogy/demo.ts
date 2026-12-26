@@ -190,5 +190,4 @@ export const demo: Dataset = {
   media: [],
   mediaLinks: [],
   memberEvents: [],
-  audits: [],
 };

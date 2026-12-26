@@ -8,11 +8,11 @@ import {
   Image as ImageIcon,
   Plus,
 } from "lucide-react";
-import type { Dataset, FamilyEvent, Person } from "@/types/domain";
+import type { Audit, DataFor, FamilyEvent, Person } from "@/types/domain";
 import { addDays, dateAt, lunarDate, today, upcoming } from "@/lib/lunar";
 import { kinship } from "@/lib/genealogy/graph";
 import { RichEditor, RichText } from "./rich-text";
-import { LunarConverter } from "./lunar-converter";
+import { LunarConverter } from "./lazy";
 import { ActionForm } from "./forms";
 import { JoinFamilyPanel } from "./join-family";
 import {
@@ -25,9 +25,9 @@ import {
 } from "./common";
 import { auditOperations, type Query } from "./members";
 
-export const editable = (data: Dataset, sample: boolean) =>
+export const editable = (data: DataFor<never>, sample: boolean) =>
   !sample && data.role !== "viewer";
-export function Branches({ data, sample }: { data: Dataset; sample: boolean }) {
+export function Branches({ data, sample }: { data: DataFor<"people" | "branches">; sample: boolean }) {
   return (
     <>
       <PageTitle
@@ -128,30 +128,33 @@ export function Relationships({
   query,
   sample,
 }: {
-  data: Dataset;
+  data: DataFor<"people" | "edges" | "unions" | "participants">;
   query: Query;
   sample: boolean;
 }) {
   const people = data.people
     .filter((p) => !p.deleted_at)
     .sort((a, b) => a.full_name.localeCompare(b.full_name, "vi"));
-  const first = people.find((p) => p.id === query.first),
-    second = people.find((p) => p.id === query.second);
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const first = byId.get(query.first ?? ""),
+    second = byId.get(query.second ?? "");
+  const unionMembers = new Map<string, string[]>();
+  for (const { union_id, member_id } of data.participants)
+    unionMembers.set(union_id, [
+      ...(unionMembers.get(union_id) ?? []),
+      member_id,
+    ]);
   const spouses: [string, string][] = data.unions.flatMap((u) => {
-    const pair = data.participants
-      .filter(
-        (p) =>
-          p.union_id === u.id &&
-          people.some((person) => person.id === p.member_id),
-      )
-      .map((p) => p.member_id);
+    const pair = (unionMembers.get(u.id) ?? []).filter((id) => byId.has(id));
     return pair.length === 2 ? [[pair[0], pair[1]] as [string, string]] : [];
   });
   const result =
     first && second
       ? kinship(first, second, people, data.edges, spouses)
       : null;
-  const find = (id: string) => people.find((p) => p.id === id)?.full_name ?? "";
+  const find = (id: string) => byId.get(id)?.full_name ?? "";
+  const couple = (union: string) =>
+    (unionMembers.get(union) ?? []).map(find).join(" và ");
   return (
     <>
       <PageTitle
@@ -233,11 +236,7 @@ export function Relationships({
                   <option value="">Không gắn với liên kết gia đình</option>
                   {data.unions.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {data.participants
-                        .filter((p) => p.union_id === u.id)
-                        .map((p) => find(p.member_id))
-                        .join(" và ")}{" "}
-                      · {relationNames[u.relationship_status]}
+                      {couple(u.id)} · {relationNames[u.relationship_status]}
                     </option>
                   ))}
                 </select>
@@ -271,19 +270,11 @@ export function Relationships({
           )}
           {first &&
             data.unions
-              .filter((u) =>
-                data.participants.some(
-                  (p) => p.union_id === u.id && p.member_id === first.id,
-                ),
-              )
+              .filter((u) => unionMembers.get(u.id)?.includes(first.id))
               .map((u) => (
                 <details key={u.id}>
                   <summary>
-                    {data.participants
-                      .filter((p) => p.union_id === u.id)
-                      .map((p) => find(p.member_id))
-                      .join(" và ")}{" "}
-                    · {relationNames[u.relationship_status]}
+                    {couple(u.id)} · {relationNames[u.relationship_status]}
                   </summary>
                   <ActionForm
                     op="unionStatus"
@@ -431,7 +422,7 @@ export function Calendar({
   query,
   sample,
 }: {
-  data: Dataset;
+  data: DataFor<"people" | "events">;
   query: Query;
   sample: boolean;
 }) {
@@ -609,7 +600,7 @@ export function Calendar({
   );
 }
 
-export function History({ data, sample }: { data: Dataset; sample: boolean }) {
+export function History({ data, sample }: { data: DataFor<"articles">; sample: boolean }) {
   return (
     <>
       <PageTitle
@@ -690,7 +681,7 @@ export function MediaPage({
   documents,
   query,
 }: {
-  data: Dataset;
+  data: DataFor<"people" | "media">;
   sample: boolean;
   documents: boolean;
   query: Query;
@@ -850,9 +841,11 @@ const entityNames: Record<string, string> = {
 };
 export function ActivityPage({
   data,
+  audits,
   sample,
 }: {
-  data: Dataset;
+  data: DataFor<never>;
+  audits: Audit[];
   sample: boolean;
 }) {
   return (
@@ -862,8 +855,8 @@ export function ActivityPage({
         description="Theo dõi thời điểm, tài khoản và dữ liệu thay đổi."
       />
       <section className="panel detail-panel">
-        {data.audits.length ? (
-          data.audits.slice(0, 150).map((a) => (
+        {audits.length ? (
+          audits.map((a) => (
             <details key={a.id}>
               <summary>
                 {dateLabel(a.created_at)} · {auditOperations[a.operation]} ·{" "}
@@ -901,7 +894,7 @@ export function ActivityPage({
     </>
   );
 }
-export function Trash({ data, sample }: { data: Dataset; sample: boolean }) {
+export function Trash({ data, sample }: { data: DataFor<"people" | "media">; sample: boolean }) {
   const deleted = data.people.filter((p) => p.deleted_at);
   const media = data.media.filter((m) => m.deleted_at);
   return (
@@ -954,7 +947,7 @@ export function SettingsPage({
   query,
   restrictedFamilies,
 }: {
-  data: Dataset | null;
+  data: DataFor<"people"> | null;
   restrictedFamilies: boolean;
   sample: boolean;
   query: Query;
@@ -1090,7 +1083,7 @@ export function UsersPage({
   invites,
   sample,
 }: {
-  data: Dataset;
+  data: DataFor<never>;
   users: Account[];
   links: ShareLink[];
   invites: PendingInvite[];

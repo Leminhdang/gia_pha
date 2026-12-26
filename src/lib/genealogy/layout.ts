@@ -41,11 +41,12 @@ export type Line = {
 export type Lineage = { id: string; label: string; tone: number };
 
 const male = (person: Person) => (person.gender === "male" ? 0 : 1);
+const byName = new Intl.Collator("vi");
 function byOrder(a: Person, b: Person) {
   return (
     (a.sibling_order ?? Infinity) - (b.sibling_order ?? Infinity) ||
     (a.birth_year ?? Infinity) - (b.birth_year ?? Infinity) ||
-    a.full_name.localeCompare(b.full_name, "vi") ||
+    byName.compare(a.full_name, b.full_name) ||
     a.id.localeCompare(b.id)
   );
 }
@@ -207,9 +208,10 @@ export function layoutFamily(
     }
   }
   // Align a spouse without recorded parents or children of their own with the documented lineage.
+  const born = new Set(links.map((edge) => edge.child_id));
   for (const pair of partners.values())
     for (const id of pair) {
-      if (links.some((edge) => edge.child_id === id)) continue;
+      if (born.has(id)) continue;
       const spouseDepth = Math.max(...pair.map((member) => depth.get(member)!));
       const childDepth = Math.min(
         ...(children.get(id) ?? []).map((child) => depth.get(child)!),
@@ -483,7 +485,7 @@ export function layoutFamily(
         byOrder(a.anchor, b.anchor),
     );
   // Blocks only reachable through a cycle in the records are laid out as their own trees.
-  for (const item of blocks) if (!tops.includes(item)) measure(item);
+  for (const item of blocks) if (owned.has(item)) measure(item);
   for (const item of tops) measure(item);
   let cursor = 0;
   let previous: string | undefined;
