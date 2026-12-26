@@ -13,6 +13,8 @@ React Flow dùng bố cục phân tầng theo quan hệ cha mẹ – con. Điể
 
 Các trigger ghi tín hiệu vào `tree_changes`. Bản tin Realtime mang mã gia phả và thời gian, được đọc theo RLS. Trình duyệt gộp các tín hiệu đến gần nhau trước khi làm mới Server Components. PostgreSQL giữ dữ liệu chính thức.
 
+Mỗi trang gọi `dataset(...)` với đúng các bảng cần dùng. Kiểu `DataFor` báo lỗi biên dịch khi giao diện đọc phần chưa tải. Cột truy vấn khai báo ở `src/server/columns.ts`. Lịch sử chỉnh sửa đọc riêng qua `auditTrail` vì bảng này tăng nhanh. Mọi trang riêng tư dùng chung một route nên các thành phần nặng phải nhập từ `src/components/lazy.tsx` để tách mã.
+
 ## Tham khảo
 
 Đã khảo sát trình duyệt cây và tìm tên theo dấu, cách tổ chức lịch giỗ, cộng tác, hồ sơ, phả ký và tra cứu họ hàng. Ảnh nhà thờ họ của ứng dụng được tạo riêng cho dự án. [Việt Phả Đồ](https://vietphado.com/) · [Gramps Web](https://www.grampsweb.org/) · [Phả Tuệ](https://phatue.vn/) · [Gia Phả Online](https://giapha.huka.dev/) · [Gia Phả OS](https://github.com/homielab/giapha-os)

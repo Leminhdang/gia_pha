@@ -2,16 +2,16 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { Dataset, Person } from "@/types/domain";
+import type { DataFor, Person } from "@/types/domain";
 import { loadTreePersonContact } from "@/server/actions";
-import { PersonForm } from "./person-form";
+import { PersonForm } from "./lazy";
 
 export function TreePersonDialog({
   data,
   person,
   onClose,
 }: {
-  data: Dataset;
+  data: DataFor<"people" | "branches" | "memberEvents">;
   person: Person;
   onClose: () => void;
 }) {

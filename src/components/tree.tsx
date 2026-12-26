@@ -1,5 +1,12 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import {
   Background,
@@ -39,7 +46,7 @@ import {
 } from "@/lib/genealogy/graph";
 import { layoutFamily, memberCardSize } from "@/lib/genealogy/layout";
 import { downloadGraph } from "@/lib/genealogy/export-graph";
-import type { Dataset, Person } from "@/types/domain";
+import type { DataFor, Person } from "@/types/domain";
 import { Avatar, life, statusNames, Empty } from "./common";
 import { ActionForm } from "./forms";
 import { TreePersonDialog } from "./tree-person-dialog";
@@ -50,6 +57,9 @@ import {
 } from "./tree-relative-dialog";
 import "@xyflow/react/dist/style.css";
 
+type TreeData = DataFor<
+  "people" | "edges" | "branches" | "participants" | "memberEvents"
+>;
 type MemberNode = Node<
   {
     person: Person;
@@ -148,14 +158,14 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
     </div>
   );
 }
-function UnionNode({
-  data,
-}: NodeProps<
-  Node<{
+type UnionBox = Node<
+  {
     horizontal: boolean;
     addChild?: { label: string; open: () => void };
-  }>
->) {
+  },
+  "union"
+>;
+function UnionNode({ data }: NodeProps<UnionBox>) {
   return (
     <div
       className="union-dot"
@@ -191,7 +201,7 @@ function UnionNode({
     </div>
   );
 }
-const nodeTypes = { member: MemberCard, union: UnionNode };
+const nodeTypes = { member: memo(MemberCard), union: memo(UnionNode) };
 type Mode = "nearby" | "all" | "ancestors" | "descendants" | "branch";
 
 function Graph({
@@ -199,7 +209,7 @@ function Graph({
   focusId,
   sample,
 }: {
-  data: Dataset;
+  data: TreeData;
   focusId?: string;
   sample: boolean;
 }) {
@@ -285,9 +295,10 @@ function Graph({
       nearbyFamily(center, expanded, kin.children, kin.parents, kin.partners),
     [center, expanded, kin],
   );
-  const query = normalizeName(search);
-  const matches = people.filter(
-    (p) => query && p.normalized_name.includes(query),
+  const query = normalizeName(useDeferredValue(search));
+  const matches = useMemo(
+    () => (query ? people.filter((p) => p.normalized_name.includes(query)) : []),
+    [people, query],
   );
   const visible = useMemo(() => {
     const folded = new Set<string>();
@@ -337,28 +348,47 @@ function Graph({
     [visible, data.edges, data.participants, horizontal, people],
   );
   const writable = !sample && data.role !== "viewer";
-  const byPerson = new Map(people.map((member) => [member.id, member]));
-  const unionTargets = new Map<string, RelativeTarget>();
-  const unionMembers = new Map<string, string[]>();
-  for (const participant of data.participants) {
-    if (!byPerson.has(participant.member_id)) continue;
-    const members = unionMembers.get(participant.union_id) ?? [];
-    members.push(participant.member_id);
-    unionMembers.set(participant.union_id, members);
+  const byPerson = useMemo(
+    () => new Map(people.map((member) => [member.id, member])),
+    [people],
+  );
+  const unionTargets = useMemo(() => {
+    const targets = new Map<string, RelativeTarget>();
+    const unionMembers = new Map<string, string[]>();
+    for (const participant of data.participants) {
+      if (!byPerson.has(participant.member_id)) continue;
+      const members = unionMembers.get(participant.union_id) ?? [];
+      members.push(participant.member_id);
+      unionMembers.set(participant.union_id, members);
+    }
+    for (const [id, memberIds] of unionMembers) {
+      if (memberIds.length !== 2) continue;
+      targets.set(id, {
+        id,
+        memberIds,
+        label: memberIds
+          .map((member) => byPerson.get(member)!.full_name)
+          .join(" và "),
+      });
+    }
+    return targets;
+  }, [byPerson, data.participants]);
+  const targetsByMember = useMemo(() => {
+    const targets = new Map<string, RelativeTarget[]>();
+    for (const target of unionTargets.values())
+      for (const id of target.memberIds)
+        targets.set(id, [...(targets.get(id) ?? []), target]);
+    return targets;
+  }, [unionTargets]);
+  function couplesAmong(memberIds: string[]) {
+    const members = new Set(memberIds);
+    return [
+      ...new Set(memberIds.flatMap((id) => targetsByMember.get(id) ?? [])),
+    ].filter((target) => target.memberIds.every((id) => members.has(id)));
   }
-  for (const [id, memberIds] of unionMembers) {
-    if (memberIds.length !== 2) continue;
-    unionTargets.set(id, {
-      id,
-      memberIds,
-      label: memberIds
-        .map((member) => byPerson.get(member)!.full_name)
-        .join(" và "),
-    });
-  }
-  function addChild(targets: RelativeTarget[]) {
+  const addChild = useCallback((targets: RelativeTarget[]) => {
     if (targets.length) setRelative({ relation: "child", targets });
-  }
+  }, []);
   function addSpouse(member: Person) {
     setRelative({
       relation: "spouse",
@@ -370,18 +400,10 @@ function Graph({
   function frameTargets(
     frame: (typeof layout.frames)[number],
   ): RelativeTarget[] {
-    if (frame.memberIds) {
-      return [...unionTargets.values()].filter((target) =>
-        target.memberIds.every((member) => frame.memberIds!.includes(member)),
-      );
-    }
+    if (frame.memberIds) return couplesAmong(frame.memberIds);
     const recorded = frame.unionId && unionTargets.get(frame.unionId);
     if (recorded) return [recorded];
-    if (frame.parentIds?.length === 2) {
-      return [...unionTargets.values()].filter((target) =>
-        target.memberIds.every((member) => frame.parentIds!.includes(member)),
-      );
-    }
+    if (frame.parentIds?.length === 2) return couplesAmong(frame.parentIds);
     if (frame.parentIds?.length === 1) {
       const parent = byPerson.get(frame.parentIds[0]);
       if (parent)
@@ -391,15 +413,52 @@ function Graph({
     }
     return [];
   }
-  const branches = new Map(data.branches.map((b) => [b.id, b.name]));
-  const nodes: Node[] = layout.boxes.map((box) => {
-    const union =
-      !box.person && writable ? unionTargets.get(box.id.slice(2)) : undefined;
-    return box.person
-      ? {
+  const fit = useCallback(
+    (view: Mode) => {
+      setTimeout(
+        () =>
+          void flow.fitView({
+            padding: 0.15,
+            duration: 350,
+            minZoom: view === "nearby" ? 0.5 : 0.03,
+            maxZoom: 1,
+          }),
+        50,
+      );
+    },
+    [flow],
+  );
+  // Cards without the search, selection and highlight marks, so those only touch the cards they change.
+  const cards = useMemo(() => {
+    const branches = new Map(data.branches.map((b) => [b.id, b.name]));
+    function childControl(id: string) {
+      if (mode !== "nearby" || id === center) return;
+      const open = expanded.has(id);
+      const count = [...(kin.children.get(id) ?? [])].filter(
+        (child) => !nearby.has(child),
+      ).length;
+      if (!open && !count) return;
+      return {
+        open,
+        label: open ? "Thu gọn con" : "Mở " + count + " người con",
+        toggle: () => {
+          setExpanded((current) => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+          });
+          fit(mode);
+        },
+      };
+    }
+    return layout.boxes.map((box): MemberNode | UnionBox => {
+      const position = { x: box.x, y: box.y };
+      if (box.person)
+        return {
           id: box.id,
           type: "member",
-          position: { x: box.x, y: box.y },
+          position,
           width: box.width,
           height: box.height,
           ariaLabel: box.person.full_name,
@@ -408,84 +467,86 @@ function Graph({
             generation: gen.get(box.id) ?? null,
             branch: branches.get(box.person.branch_id ?? "") ?? "",
             horizontal,
-            hit: Boolean(query && box.person.normalized_name.includes(query)),
-            active: selected === box.id,
+            hit: false,
+            active: false,
             centered: mode === "nearby" && box.id === center,
             tone: box.tone ?? 0,
             inLaw: Boolean(box.inLaw),
             childControl: childControl(box.id),
-            branchMode:
-              highlight && (ancestry.has(box.id) || descendants.has(box.id)),
+            branchMode: false,
           },
-        }
-      : {
-          id: box.id,
-          type: "union",
-          position: { x: box.x, y: box.y },
-          width: 10,
-          height: 10,
-          data: {
-            horizontal,
-            addChild: union && {
-              label: "Thêm con cho " + union.label,
-              open: () => addChild([union]),
-            },
-          },
-          selectable: false,
-          focusable: false,
         };
-  });
-  const edges: Edge[] = layout.lines.map((line) => {
-    const path =
-      highlight &&
-      ((ancestry.has(line.source) && ancestry.has(line.target)) ||
-        (descendants.has(line.source) && descendants.has(line.target)));
-    return {
-      ...line,
-      type: "smoothstep",
-      style: {
-        stroke: path ? "#b99553" : `var(--tone-${line.tone})`,
-        strokeOpacity: path || line.type !== "union" ? 1 : 0.7,
-        strokeWidth: path ? 3 : 2,
-        strokeDasharray: ["biological", "union"].includes(line.type)
-          ? undefined
-          : "5 4",
-      },
-    };
-  });
-  function childControl(id: string) {
-    if (mode !== "nearby" || id === center) return;
-    const open = expanded.has(id);
-    const count = [...(kin.children.get(id) ?? [])].filter(
-      (child) => !nearby.has(child),
-    ).length;
-    if (!open && !count) return;
-    return {
-      open,
-      label: open ? "Thu gọn con" : "Mở " + count + " người con",
-      toggle: () => {
-        setExpanded((current) => {
-          const next = new Set(current);
-          if (next.has(id)) next.delete(id);
-          else next.add(id);
-          return next;
-        });
-        fit();
-      },
-    };
-  }
-  function fit(view = mode) {
-    setTimeout(
-      () =>
-        void flow.fitView({
-          padding: 0.15,
-          duration: 350,
-          minZoom: view === "nearby" ? 0.5 : 0.03,
-          maxZoom: 1,
-        }),
-      50,
-    );
-  }
+      const union = writable ? unionTargets.get(box.id.slice(2)) : undefined;
+      return {
+        id: box.id,
+        type: "union",
+        position,
+        width: 10,
+        height: 10,
+        data: {
+          horizontal,
+          addChild: union && {
+            label: "Thêm con cho " + union.label,
+            open: () => addChild([union]),
+          },
+        },
+        selectable: false,
+        focusable: false,
+      };
+    });
+  }, [
+    data.branches,
+    layout,
+    gen,
+    horizontal,
+    mode,
+    center,
+    expanded,
+    nearby,
+    kin,
+    writable,
+    unionTargets,
+    addChild,
+    fit,
+  ]);
+  const nodes = useMemo(
+    () =>
+      cards.map((node) => {
+        if (node.type !== "member") return node;
+        const hit = Boolean(
+          query && node.data.person.normalized_name.includes(query),
+        );
+        const active = selected === node.id;
+        const branchMode =
+          highlight && (ancestry.has(node.id) || descendants.has(node.id));
+        return hit || active || branchMode
+          ? { ...node, data: { ...node.data, hit, active, branchMode } }
+          : node;
+      }),
+    [cards, query, selected, highlight, ancestry, descendants],
+  );
+  const edges = useMemo(
+    () =>
+      layout.lines.map((line): Edge => {
+        const path =
+          highlight &&
+          ((ancestry.has(line.source) && ancestry.has(line.target)) ||
+            (descendants.has(line.source) && descendants.has(line.target)));
+        return {
+          ...line,
+          type: "smoothstep",
+          style: {
+            stroke: path ? "#b99553" : `var(--tone-${line.tone})`,
+            strokeOpacity: path || line.type !== "union" ? 1 : 0.7,
+            strokeWidth: path ? 3 : 2,
+            strokeDasharray: ["biological", "union"].includes(line.type)
+              ? undefined
+              : "5 4",
+          },
+        };
+      }),
+    [layout, highlight, ancestry, descendants],
+  );
   function showNearby(id: string) {
     setCenterId(id);
     setMode("nearby");
@@ -555,7 +616,7 @@ function Graph({
             aria-pressed={!horizontal}
             onClick={() => {
               setHorizontal(false);
-              fit();
+              fit(mode);
             }}
           >
             <ArrowDown size={16} /> Dọc
@@ -564,7 +625,7 @@ function Graph({
             aria-pressed={horizontal}
             onClick={() => {
               setHorizontal(true);
-              fit();
+              fit(mode);
             }}
           >
             <ArrowRight size={16} /> Ngang
@@ -597,7 +658,7 @@ function Graph({
               value={branch}
               onChange={(e) => {
                 setBranch(e.target.value);
-                fit();
+                fit(mode);
               }}
             >
               <option value="">Mọi chi họ</option>
@@ -612,7 +673,7 @@ function Graph({
               value={level}
               onChange={(e) => {
                 setLevel(e.target.value);
-                fit();
+                fit(mode);
               }}
             >
               <option value="">Mọi thế hệ</option>
@@ -637,7 +698,7 @@ function Graph({
             type="button"
             className="icon-button"
             aria-label="Vừa khung"
-            onClick={() => fit()}
+            onClick={() => fit(mode)}
           >
             <Focus size={18} />
           </button>
@@ -726,7 +787,10 @@ function Graph({
           className="graph-search search-global"
           onSubmit={(e) => {
             e.preventDefault();
-            if (matches[0]) focus(matches[0].id);
+            const typed = normalizeName(search);
+            const match =
+              typed && people.find((p) => p.normalized_name.includes(typed));
+            if (match) focus(match.id);
           }}
         >
           <Search size={17} />
@@ -776,38 +840,41 @@ function Graph({
         >
           <ViewportPortal>
             <div className="family-frame-layer">
-              {layout.frames.map((frame) => (
-                <div
-                  key={frame.id}
-                  className="family-frame"
-                  data-tone={frame.tone}
-                  data-kind={frame.kind}
-                  data-align={frame.align}
-                  style={{
-                    left: frame.x,
-                    top: frame.y,
-                    width: frame.width,
-                    height: frame.height,
-                  }}
-                >
-                  {writable && frameTargets(frame).length ? (
-                    <button
-                      className="family-frame-action nodrag nopan"
-                      type="button"
-                      title={"Thêm thành viên · " + frame.label}
-                      aria-label={"Thêm thành viên vào " + frame.label}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        addChild(frameTargets(frame));
-                      }}
-                    >
-                      <Plus size={12} /> <span>{frame.label}</span>
-                    </button>
-                  ) : (
-                    <span title={frame.label}>{frame.label}</span>
-                  )}
-                </div>
-              ))}
+              {layout.frames.map((frame) => {
+                const targets = writable ? frameTargets(frame) : [];
+                return (
+                  <div
+                    key={frame.id}
+                    className="family-frame"
+                    data-tone={frame.tone}
+                    data-kind={frame.kind}
+                    data-align={frame.align}
+                    style={{
+                      left: frame.x,
+                      top: frame.y,
+                      width: frame.width,
+                      height: frame.height,
+                    }}
+                  >
+                    {targets.length ? (
+                      <button
+                        className="family-frame-action nodrag nopan"
+                        type="button"
+                        title={"Thêm thành viên · " + frame.label}
+                        aria-label={"Thêm thành viên vào " + frame.label}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          addChild(targets);
+                        }}
+                      >
+                        <Plus size={12} /> <span>{frame.label}</span>
+                      </button>
+                    ) : (
+                      <span title={frame.label}>{frame.label}</span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </ViewportPortal>
           <Background gap={22} size={1.15} color="var(--graph-dot)" />
@@ -928,7 +995,7 @@ function Graph({
                           ? folds.filter((id) => id !== person.id)
                           : [...folds, person.id],
                       );
-                      fit();
+                      fit(mode);
                     }}
                   >
                     <Expand size={15} />
@@ -991,7 +1058,7 @@ function Graph({
           onSaved={(memberIds) => {
             setRelative(null);
             setExpanded((current) => new Set([...current, ...memberIds]));
-            fit();
+            fit(mode);
           }}
         />
       )}
@@ -1026,7 +1093,7 @@ function Graph({
 }
 
 export function FamilyGraph(props: {
-  data: Dataset;
+  data: TreeData;
   focusId?: string;
   sample: boolean;
 }) {

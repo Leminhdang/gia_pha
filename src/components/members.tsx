@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { normalizeName, generations, distances } from "@/lib/genealogy/graph";
-import type { Dataset, Person } from "@/types/domain";
+import type { Audit, DataFor, Media, Person } from "@/types/domain";
 import {
   Avatar,
   dateLabel,
@@ -40,7 +40,7 @@ export function MemberList({
   query,
   sample,
 }: {
-  data: Dataset;
+  data: DataFor<"people" | "edges" | "branches">;
   query: Query;
   sample: boolean;
 }) {
@@ -269,8 +269,19 @@ export function PersonProfile({
   tab,
   sample,
   details,
+  audits,
+  attached,
 }: {
-  data: Dataset;
+  data: DataFor<
+    | "people"
+    | "edges"
+    | "branches"
+    | "unions"
+    | "participants"
+    | "memberEvents"
+  >;
+  audits: Audit[];
+  attached: Media[];
   person: Person;
   tab: string;
   sample: boolean;
@@ -322,14 +333,6 @@ export function PersonProfile({
       })),
   ];
   const writable = !sample && data.role !== "viewer";
-  const attached = data.media.filter(
-    (file) =>
-      !file.deleted_at &&
-      file.url &&
-      data.mediaLinks.some(
-        (link) => link.media_id === file.id && link.member_id === id,
-      ),
-  );
   const showValue = (p: Person, prefix: "birth" | "death") => {
     const [precision, date, year] =
       prefix === "birth"
@@ -510,14 +513,12 @@ export function PersonProfile({
         {tab === "audit" && (
           <>
             <h2>Lịch sử chỉnh sửa</h2>
-            {data.audits
-              .filter((a) => a.entity_id === id)
-              .map((a) => (
-                <p key={a.id}>
-                  {dateLabel(a.created_at)} · {auditOperations[a.operation]}
-                </p>
-              ))}
-            {!data.audits.some((a) => a.entity_id === id) && (
+            {audits.map((a) => (
+              <p key={a.id}>
+                {dateLabel(a.created_at)} · {auditOperations[a.operation]}
+              </p>
+            ))}
+            {!audits.length && (
               <Empty>Chưa có lịch sử chỉnh sửa được phép xem.</Empty>
             )}
           </>

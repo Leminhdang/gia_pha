@@ -7,7 +7,7 @@ export default async function PrivateLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [ctx, data] = await Promise.all([context(), dataset()]);
+  const [ctx, data] = await Promise.all([context(), dataset("events")]);
   const now = today();
   const reminderCount = data
     ? upcoming(data.events, data.family.settings).filter(

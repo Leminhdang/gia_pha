@@ -79,6 +79,7 @@ export type Media = {
   deleted_at: string | null;
   url?: string;
 };
+/** The values are only loaded where the full change is shown. */
 export type Audit = {
   id: string;
   actor_id: string | null;
@@ -86,8 +87,8 @@ export type Audit = {
   entity_id: string;
   operation: string;
   created_at: string;
-  before_value: unknown;
-  after_value: unknown;
+  before_value?: unknown;
+  after_value?: unknown;
 };
 export type Dataset = {
   family: Family;
@@ -98,9 +99,15 @@ export type Dataset = {
   unions: Union[];
   participants: Participant[];
   events: FamilyEvent[];
-  memberEvents: (FamilyEvent & { member_id: string })[];
+  memberEvents: (Omit<FamilyEvent, "reminder_days" | "description"> & {
+    member_id: string;
+  })[];
   articles: Article[];
   media: Media[];
   mediaLinks: { member_id: string; media_id: string }[];
-  audits: Audit[];
 };
+/** The parts of a family tree one screen needs. */
+export type DataFor<K extends keyof Dataset> = Pick<
+  Dataset,
+  "family" | "role" | K
+>;

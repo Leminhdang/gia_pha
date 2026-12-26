@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { addDays, dateAt, lunarDate, today, upcoming } from "@/lib/lunar";
 import { generations } from "@/lib/genealogy/graph";
-import type { Dataset } from "@/types/domain";
+import type { Audit, DataFor } from "@/types/domain";
 import {
   dateLabel,
   Empty,
@@ -25,13 +25,15 @@ import {
   PersonLink,
   statusNames,
 } from "./common";
-import { GenerationChart } from "./charts";
+import { GenerationChart } from "./lazy";
 
 export function Dashboard({
   data,
+  audits,
   sample,
 }: {
-  data: Dataset;
+  data: DataFor<"people" | "edges" | "branches" | "events">;
+  audits: Audit[];
   sample: boolean;
 }) {
   const people = data.people.filter((p) => !p.deleted_at);
@@ -348,9 +350,9 @@ export function Dashboard({
               <ShieldCheck size={16} /> Xem lịch sử
             </Link>
           </div>
-          {data.audits.length ? (
+          {audits.length ? (
             <ul>
-              {data.audits.slice(0, 4).map((a) => (
+              {audits.map((a) => (
                 <li key={a.id}>
                   {
                     {

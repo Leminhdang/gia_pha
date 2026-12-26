@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import { z } from "zod";
-import type { Dataset, Person } from "@/types/domain";
+import type { DataFor, Dataset, Person } from "@/types/domain";
 const datePrecision = z.enum([
   "exact",
   "month",
@@ -116,8 +116,9 @@ export const importSchema = z
       add("Quan hệ có tham chiếu sai.");
   });
 export type ImportPayload = z.infer<typeof importSchema>;
-const activePeople = (d: Dataset) => d.people.filter((p) => !p.deleted_at);
-export function makeSnapshot(d: Dataset) {
+type Genealogy = DataFor<"people" | "edges" | "unions" | "participants">;
+const activePeople = (d: Pick<Dataset, "people">) => d.people.filter((p) => !p.deleted_at);
+export function makeSnapshot(d: Genealogy) {
   const ids = new Set(activePeople(d).map((p) => p.id));
   const unions = d.unions.flatMap((u) => {
     const pair = d.participants.filter(
@@ -242,7 +243,7 @@ function readGedDate(value: string) {
 }
 const lineText = (s: string) =>
   s.replace(/[\r\n]+/g, " ").replaceAll("@", "@@");
-export function exportGedcom(data: Dataset) {
+export function exportGedcom(data: Genealogy) {
   const d = makeSnapshot(data);
   const handles = new Map(
     d.members.map((p, i) => [p.key, "@I" + (i + 1) + "@"]),
