@@ -7,6 +7,8 @@ import {
   normalizeName,
 } from "@/lib/genealogy/graph";
 import { layoutFamily } from "@/lib/genealogy/layout";
+import { fitLabel, fitName } from "@/lib/genealogy/card-name";
+import { graphSvg } from "@/lib/genealogy/export-graph";
 import { dateAt, fromLunar, lunarDate, upcoming } from "@/lib/lunar";
 import {
   exportCsv,
@@ -143,6 +145,33 @@ describe("Gia phả", () => {
         4,
       );
     }
+  });
+});
+describe("Tên trên thẻ thành viên", () => {
+  const long =
+    "Công Tằng Tôn Nữ Nguyễn Phúc Hoàng Thị Bích Phượng Huyền Trang Thảo Nguyên";
+  it("thu nhỏ và xuống dòng thay vì cắt tên dài", () => {
+    expect(fitName("Nguyễn Văn An", 162)).toEqual({
+      font: 14,
+      lines: ["Nguyễn Văn An"],
+    });
+    const fitted = fitName(long, 162);
+    expect(fitted.font).toBeLessThan(14);
+    expect(fitted.lines.join(" ")).toBe(long);
+    const solid = "A".repeat(60);
+    expect(fitName(solid, 162).lines.join("")).toBe(solid);
+  });
+  it("hiện đủ nhãn gia đình có tên dài", () => {
+    const label = "Gia đình " + long + " · 3 con";
+    const { lines } = fitLabel(label, 264);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    expect(lines.join(" ")).toBe(label);
+  });
+  it("xuất đủ họ tên dài ra SVG", () => {
+    const people = [{ ...demo.people[0], full_name: long }];
+    const { svg } = graphSvg("Thử", layoutFamily(people, [], [], false), false);
+    const lines = [...svg.matchAll(/<tspan[^>]*>([^<]*)</g)].map((m) => m[1]);
+    expect(lines.join(" ")).toBe(long);
   });
 });
 describe("Lịch âm Việt Nam", () => {

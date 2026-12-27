@@ -44,7 +44,12 @@ import {
   nearbyFamily,
   normalizeName,
 } from "@/lib/genealogy/graph";
-import { layoutFamily, memberCardSize } from "@/lib/genealogy/layout";
+import { fitLabel, fitName } from "@/lib/genealogy/card-name";
+import {
+  layoutFamily,
+  memberCardSize,
+  memberNameWidth,
+} from "@/lib/genealogy/layout";
 import { downloadGraph } from "@/lib/genealogy/export-graph";
 import type { DataFor, Person } from "@/types/domain";
 import { Avatar, life, statusNames, Empty } from "./common";
@@ -110,7 +115,14 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
       <div className="flow-info">
         <Avatar person={person} />
         <div>
-          <strong title={person.full_name}>{person.full_name}</strong>
+          <strong
+            title={person.full_name}
+            style={{
+              fontSize: fitName(person.full_name, memberNameWidth).font,
+            }}
+          >
+            {person.full_name}
+          </strong>
           <small>{life(person) || statusNames[person.living_status]}</small>
         </div>
       </div>
@@ -842,6 +854,7 @@ function Graph({
             <div className="family-frame-layer">
               {layout.frames.map((frame) => {
                 const targets = writable ? frameTargets(frame) : [];
+                const { font: fontSize } = fitLabel(frame.label, frame.width);
                 return (
                   <div
                     key={frame.id}
@@ -860,6 +873,7 @@ function Graph({
                       <button
                         className="family-frame-action nodrag nopan"
                         type="button"
+                        style={{ fontSize }}
                         title={"Thêm thành viên · " + frame.label}
                         aria-label={"Thêm thành viên vào " + frame.label}
                         onClick={(event) => {
@@ -870,7 +884,9 @@ function Graph({
                         <Plus size={12} /> <span>{frame.label}</span>
                       </button>
                     ) : (
-                      <span title={frame.label}>{frame.label}</span>
+                      <span style={{ fontSize }} title={frame.label}>
+                        {frame.label}
+                      </span>
                     )}
                   </div>
                 );
@@ -1064,13 +1080,13 @@ function Graph({
       )}
       <div className="graph-legend">
         <span>
-          <i /> Nam
+          <i className="male" /> Nam
         </span>
         <span>
-          <i /> Nữ
+          <i className="female" /> Nữ
         </span>
         <span>
-          <i /> Chưa xác định
+          <i className="unknown" /> Chưa xác định
         </span>
         <span>
           <b /> Gia đình

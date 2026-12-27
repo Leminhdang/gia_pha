@@ -20,6 +20,9 @@
   --tone-4: #9273a8;
   --tone-5: #3f9a9c;
   --tone-6: #8f9640;
+  --male: #3a6ea5;
+  --female: #b0476a;
+  --unknown: #7d6b3d;
   --shadow: 0 2px 4px #273d2a07;
   color-scheme: light;
 }
@@ -43,6 +46,9 @@
   --tone-4: #b89bcb;
   --tone-5: #6cc2c3;
   --tone-6: #b5bc66;
+  --male: #7fb0e3;
+  --female: #eb93ae;
+  --unknown: #cdb981;
   --shadow: 0 2px 4px #0003;
   color-scheme: dark;
 }
@@ -1306,19 +1312,19 @@ pre {
 }
 .family-frame > :is(span, button) {
   position: absolute;
-  top: 6px;
+  top: 4px;
   left: 12px;
   max-width: calc(100% - 24px);
-  padding: 1px 8px 1px 7px;
+  padding: 3px 8px 3px 7px;
   border-radius: 6px;
   color: color-mix(in srgb, var(--lineage) 62%, var(--ink));
   background: var(--paper);
   box-shadow: inset 3px 0 0 var(--lineage);
   font-size: 11px;
+  line-height: 1.15;
+  text-align: left;
   font-weight: 750;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .family-frame[data-align="end"] > :is(span, button) {
   left: auto;
@@ -1333,22 +1339,24 @@ pre {
   color: var(--lineage);
 }
 .flow-card {
-  --card-accent: #478269;
+  --card-accent: var(--male);
   width: 100%;
   height: 100%;
-  background: var(--paper);
-  border: 1px solid color-mix(in srgb, var(--card-accent) 43%, var(--line));
-  border-left: 4px solid var(--card-accent);
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--card-accent) 15%, var(--paper));
+  border: 1.5px solid var(--card-accent);
+  border-left-width: 6px;
   border-radius: 12px;
-  box-shadow: 0 3px 9px #173c2c25;
-  padding: 10px 11px;
+  box-shadow: 0 4px 12px #173c2c33;
+  padding: 6px 11px;
   color: var(--ink);
 }
 .flow-card.female {
-  --card-accent: #ac6178;
+  --card-accent: var(--female);
 }
 .flow-card.unknown {
-  --card-accent: #8a794e;
+  --card-accent: var(--unknown);
 }
 .flow-card:hover {
   border-color: var(--card-accent);
@@ -1368,6 +1376,8 @@ pre {
   border-color: var(--gold);
 }
 .flow-info {
+  flex: 1;
+  min-height: 0;
   display: flex;
   gap: 9px;
   align-items: center;
@@ -1375,12 +1385,17 @@ pre {
 .flow-info > div {
   min-width: 0;
 }
+.flow-card .avatar {
+  width: 54px;
+  height: 54px;
+  font-size: 17px;
+  background: var(--card-accent);
+  color: var(--paper);
+}
 .flow-info strong {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
   font-weight: 750;
 }
 .flow-info small,
@@ -1391,10 +1406,10 @@ pre {
   display: flex;
   align-items: center;
   gap: 6px;
-  border-top: 1px solid var(--line);
-  margin-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--card-accent) 35%, transparent);
+  margin-top: 6px;
   padding-top: 5px;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--ink) 80%, var(--paper));
 }
 .flow-generation {
   flex: none;
@@ -1412,9 +1427,9 @@ pre {
 .flow-inlaw {
   flex: none;
   padding: 0 5px;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--card-accent) 55%, transparent);
   border-radius: 6px;
-  color: var(--muted);
+  color: inherit;
   font-weight: 650;
 }
 .flow-branch {
@@ -1451,14 +1466,14 @@ pre {
   display: inline-block;
   width: 8px;
   height: 8px;
-  background: #6a947c;
+  background: var(--male);
   border-radius: 50%;
 }
-.graph-legend span:nth-child(2) i {
-  background: #c48e92;
+.graph-legend i.female {
+  background: var(--female);
 }
-.graph-legend span:nth-child(3) i {
-  background: #a6a08b;
+.graph-legend i.unknown {
+  background: var(--unknown);
 }
 .graph-legend b {
   background: #b99553;
@@ -1956,8 +1971,10 @@ pre {
   font-size: 11px;
 }
 .flow-card.centered {
-  border-color: var(--green-chart);
-  border-left-color: var(--green-chart);
+  border-color: var(--card-accent);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--card-accent) 35%, transparent),
+    0 4px 12px #173c2c33;
 }
 .flow-children {
   display: inline-flex;
@@ -1989,9 +2006,8 @@ pre {
   pointer-events: auto;
   cursor: pointer;
 }
-.family-frame-action span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.family-frame-action svg {
+  flex: none;
 }
 .family-frame > .family-frame-action:hover {
   background: var(--soft);
