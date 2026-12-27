@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { configured } from "@/lib/supabase/config";
 import { database } from "@/lib/supabase/server";
+import { appUrl, shareUrl } from "./app-url";
 import { context, personContact } from "./data";
 import { inviteToken, joinFamily, rememberInvite } from "./membership";
 
@@ -17,7 +18,6 @@ const password = z.string().min(8).max(72);
 const invalid = "Vui lòng kiểm tra các trường đã nhập.";
 const denied = "Bạn không có quyền thực hiện thao tác này.";
 const failure = "Không thể lưu dữ liệu. Vui lòng thử lại.";
-const appUrl = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 const value = (data: FormData, key: string) =>
   String(data.get(key) ?? "").trim();
 const nullable = (data: FormData, key: string) => value(data, key) || null;
@@ -783,7 +783,7 @@ export async function mutate(_: Answer, form: FormData): Promise<Answer> {
     return {
       message:
         "Đã tạo lời mời có hiệu lực trong 7 ngày. Gửi liên kết bên dưới cho người được mời.",
-      link: appUrl() + "/join?token=" + data,
+      link: (await shareUrl()) + "/join?token=" + data,
     };
   } else if (op === "shareLink") {
     if (!admin) return { error: denied };
@@ -807,7 +807,7 @@ export async function mutate(_: Answer, form: FormData): Promise<Answer> {
     return {
       message:
         "Đã tạo liên kết chia sẻ. Gửi liên kết này cho người thân qua Zalo, Messenger hoặc tin nhắn.",
-      link: appUrl() + "/join?token=" + data,
+      link: (await shareUrl()) + "/join?token=" + data,
     };
   } else if (op === "revokeShareLink" || op === "revokeInvite") {
     if (!admin || !id.success) return { error: denied };
