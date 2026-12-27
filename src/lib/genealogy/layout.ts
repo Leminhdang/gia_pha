@@ -11,7 +11,9 @@ export type Box = {
   /** Married into the clan: no recorded parents, but a partner with recorded parents. */
   inLaw?: boolean;
 };
-export const memberCardSize = { width: 216, height: 96 };
+export const memberCardSize = { width: 256, height: 116 };
+/** Room for the name beside the avatar. */
+export const memberNameWidth = 162;
 export const lineageTones = 6;
 export type FamilyFrame = {
   id: string;
@@ -376,7 +378,7 @@ export function layoutFamily(
   }
 
   const { width: personWidth, height: personHeight } = memberCardSize;
-  const primary = horizontal ? 316 : 200;
+  const primary = horizontal ? 356 : 220;
   const card = horizontal ? personHeight : personWidth;
   const coupleGap = horizontal ? 16 : 20;
   const siblingGap = horizontal ? 26 : 36;

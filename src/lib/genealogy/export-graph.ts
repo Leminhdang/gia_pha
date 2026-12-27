@@ -1,4 +1,5 @@
 import type { layoutFamily } from "./layout";
+import { fitLabel, fitName } from "./card-name";
 import { life } from "@/components/common";
 type Layout = ReturnType<typeof layoutFamily>;
 const esc = (str: string) =>
@@ -33,12 +34,16 @@ export function graphSvg(name: string, layout: Layout, horizontal: boolean) {
     .map((frame) => {
       const [fill, stroke] = toneColors[frame.tone] ?? toneColors[0];
       const siblings = frame.kind === "siblings";
-      const maxLabel = Math.floor((frame.width - 24) / 7);
-      const label =
-        frame.label.length > maxLabel
-          ? frame.label.slice(0, maxLabel - 1) + "…"
-          : frame.label;
-      return `<g transform="translate(${frame.x} ${frame.y})"><rect width="${frame.width}" height="${frame.height}" rx="16" fill="${siblings ? "none" : fill}" stroke="${stroke}"${siblings ? ' stroke-dasharray="6 5"' : ""}/><text x="${frame.align === "end" ? frame.width - 12 : 12}" y="17" font-size="11" font-weight="bold"${frame.align === "end" ? ' text-anchor="end"' : ""}>${esc(label)}</text></g>`;
+      const end = frame.align === "end";
+      const { font, lines } = fitLabel(frame.label, frame.width);
+      const top = lines.length > 1 ? 11 : 17;
+      const label = lines
+        .map(
+          (line, i) =>
+            `<tspan x="${end ? frame.width - 12 : 12}" y="${(top + i * font * 1.15).toFixed(1)}">${esc(line)}</tspan>`,
+        )
+        .join("");
+      return `<g transform="translate(${frame.x} ${frame.y})"><rect width="${frame.width}" height="${frame.height}" rx="16" fill="${siblings ? "none" : fill}" stroke="${stroke}"${siblings ? ' stroke-dasharray="6 5"' : ""}/><text font-size="${font}" font-weight="bold"${end ? ' text-anchor="end"' : ""}>${label}</text></g>`;
     })
     .join("");
   const lines = layout.lines
@@ -55,12 +60,27 @@ export function graphSvg(name: string, layout: Layout, horizontal: boolean) {
       return `<path d="${path}" fill="none" stroke="${(toneColors[line.tone] ?? toneColors[0])[1]}" stroke-width="2"${line.type === "biological" ? "" : ' stroke-dasharray="5 4"'}/>`;
     })
     .join("");
+  const genderColors: Record<string, [string, string]> = {
+    male: ["#e3edf8", "#3a6ea5"],
+    female: ["#fbe6ec", "#b0476a"],
+    unknown: ["#f0ebdd", "#7d6b3d"],
+  };
   const nodes = layout.boxes
-    .map((b) =>
-      b.person
-        ? `<g transform="translate(${b.x},${b.y})"><rect width="${b.width}" height="${b.height}" rx="12" fill="#fff" stroke="#879c8a"/><rect x="0" width="5" height="${b.height}" rx="3" fill="${b.person.gender === "female" ? "#b8898a" : "#49745a"}"/><text x="14" y="35" font-size="13" font-weight="bold">${esc(b.person.full_name.slice(0, 45))}</text><text x="14" y="59" font-size="12">${esc(life(b.person))}</text></g>`
-        : `<circle cx="${b.x + 5}" cy="${b.y + 5}" r="5" fill="#b99553"/>`,
-    )
+    .map((b) => {
+      if (!b.person)
+        return `<circle cx="${b.x + 5}" cy="${b.y + 5}" r="5" fill="#b99553"/>`;
+      const [fill, accent] =
+        genderColors[b.person.gender] ?? genderColors.unknown;
+      const { font, lines } = fitName(b.person.full_name, b.width - 32);
+      const step = font * 1.3;
+      const title = lines
+        .map(
+          (line, i) =>
+            `<tspan x="18" y="${(28 + i * step).toFixed(1)}">${esc(line)}</tspan>`,
+        )
+        .join("");
+      return `<g transform="translate(${b.x},${b.y})"><rect width="${b.width}" height="${b.height}" rx="12" fill="${fill}" stroke="${accent}" stroke-width="1.5"/><rect width="6" height="${b.height}" rx="3" fill="${accent}"/><text fill="#172c22" font-size="${font}" font-weight="bold">${title}</text><text x="18" y="${b.height - 14}" fill="#172c22" font-size="12">${esc(life(b.person))}</text></g>`;
+    })
     .join("");
   return {
     width,
