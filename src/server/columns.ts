@@ -34,6 +34,7 @@ export const selected = {
     death_date_precision: true,
     branch_id: true,
     avatar_path: true,
+    saint_name: true,
     nickname: true,
     alternate_name: true,
     birthplace: true,

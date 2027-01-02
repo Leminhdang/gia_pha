@@ -27,6 +27,7 @@ import {
 
 export type Query = Record<string, string | undefined>;
 const fields = [
+  ["saint_name", "Tên thánh"],
   ["nickname", "Tên thường gọi"],
   ["alternate_name", "Tên khác hoặc tên húy"],
   ["birthplace", "Nơi sinh"],
@@ -51,7 +52,9 @@ export function MemberList({
     (p) =>
       (!term ||
         normalizeName(
-          [p.full_name, p.nickname, p.alternate_name].filter(Boolean).join(" "),
+          [p.saint_name, p.full_name, p.nickname, p.alternate_name]
+            .filter(Boolean)
+            .join(" "),
         ).includes(term)) &&
       (!query.branch || p.branch_id === query.branch) &&
       (!query.status || p.living_status === query.status) &&
@@ -211,6 +214,7 @@ export function MemberList({
             <table>
               <thead>
                 <tr>
+                  <th>Tên thánh</th>
                   <th>Họ và tên</th>
                   <th>Thế hệ</th>
                   <th>Chi họ</th>
@@ -221,6 +225,7 @@ export function MemberList({
               <tbody>
                 {listing.map((p) => (
                   <tr key={p.id}>
+                    <td>{p.saint_name || "—"}</td>
                     <td>
                       <PersonLink person={p} detail={genderNames[p.gender]} />
                     </td>

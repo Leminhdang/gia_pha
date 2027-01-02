@@ -161,6 +161,7 @@ const precision = z.enum(["exact", "month", "year", "approximate", "unknown"]);
 const personSchema = z
   .object({
     full_name: text,
+    saint_name: text.nullable(),
     nickname: text.nullable(),
     alternate_name: text.nullable(),
     branch_id: uuid.nullable(),
@@ -361,6 +362,7 @@ export async function mutate(_: Answer, form: FormData): Promise<Answer> {
     const base = Object.fromEntries(
       [
         "full_name",
+        "saint_name",
         "nickname",
         "alternate_name",
         "gender",
