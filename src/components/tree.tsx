@@ -50,7 +50,7 @@ import {
   memberCardSize,
   memberNameWidth,
 } from "@/lib/genealogy/layout";
-import { downloadGraph } from "@/lib/genealogy/export-graph";
+import { downloadGraph, latinCrossPath } from "@/lib/genealogy/export-graph";
 import type { DataFor, Person } from "@/types/domain";
 import { Avatar, life, statusNames, Empty } from "./common";
 import { ActionForm } from "./forms";
@@ -112,9 +112,26 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
         position={horizontal ? Position.Left : Position.Top}
         className="flow-handle"
       />
+      {person.living_status === "deceased" && (
+        <span
+          className="flow-deceased"
+          role="img"
+          aria-label="Đã mất"
+          title="Đã mất"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d={latinCrossPath} />
+          </svg>
+        </span>
+      )}
       <div className="flow-info">
         <Avatar person={person} />
         <div>
+          {person.saint_name && (
+            <span className="flow-saint" title={person.saint_name}>
+              {person.saint_name}
+            </span>
+          )}
           <strong
             title={person.full_name}
             style={{
@@ -157,9 +174,6 @@ function MemberCard({ data }: NodeProps<MemberNode>) {
           >
             <ChevronDown size={13} /> {childControl.label}
           </button>
-        )}
-        {!childControl && person.living_status === "deceased" && (
-          <small title="Đã mất">✦</small>
         )}
       </div>
       <Handle
@@ -927,6 +941,7 @@ function Graph({
               <div className="person-link">
                 <Avatar person={person} />
                 <div>
+                  {person.saint_name && <small>{person.saint_name}</small>}
                   <strong>{person.full_name}</strong>
                   <small>
                     {life(person) || statusNames[person.living_status]}
@@ -1087,6 +1102,12 @@ function Graph({
         </span>
         <span>
           <i className="unknown" /> Chưa xác định
+        </span>
+        <span>
+          <svg className="legend-cross" viewBox="0 0 24 24" aria-hidden="true">
+            <path d={latinCrossPath} />
+          </svg>{" "}
+          Đã mất
         </span>
         <span>
           <b /> Gia đình

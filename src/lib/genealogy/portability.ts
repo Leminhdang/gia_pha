@@ -34,6 +34,7 @@ export const importSchema = z
             death_date: z.iso.date().nullish(),
             birth_date_precision: datePrecision.default("unknown"),
             death_date_precision: datePrecision.default("unknown"),
+            saint_name: optional,
             nickname: optional,
             alternate_name: optional,
             birthplace: optional,
@@ -150,6 +151,7 @@ export function makeSnapshot(d: Genealogy) {
       death_date: p.death_date,
       birth_date_precision: p.birth_date_precision,
       death_date_precision: p.death_date_precision,
+      saint_name: p.saint_name,
       nickname: p.nickname,
       alternate_name: p.alternate_name,
       birthplace: p.birthplace,
@@ -181,6 +183,7 @@ export function exportCsv(people: Person[]) {
     Papa.unparse(
       people.map((p) => ({
         full_name: p.full_name,
+        saint_name: p.saint_name,
         gender: p.gender,
         living_status: p.living_status,
         birth_year: p.birth_year,
@@ -190,6 +193,7 @@ export function exportCsv(people: Person[]) {
       {
         columns: [
           "full_name",
+          "saint_name",
           "gender",
           "living_status",
           "birth_year",
@@ -404,6 +408,7 @@ export function parseImport(name: string, source: string) {
       members: csv.data.map((row, i) => ({
         key: String(i + 1),
         full_name: row.full_name,
+        saint_name: row.saint_name,
         gender: row.gender || "unknown",
         living_status: row.living_status || "unknown",
         birth_year: row.birth_year ? Number(row.birth_year) : null,

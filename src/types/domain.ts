@@ -23,6 +23,7 @@ export type Person = {
   branch_id: string | null;
   avatar_path: string | null;
   avatar?: string;
+  saint_name: string | null;
   nickname: string | null;
   alternate_name: string | null;
   birthplace: string | null;

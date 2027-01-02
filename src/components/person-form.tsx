@@ -29,6 +29,7 @@ type Props = {
   onSavedInTree?: () => void;
 };
 const inputFields = [
+  ["saint_name", "Tên thánh"],
   ["nickname", "Tên thường gọi"],
   ["alternate_name", "Tên khác hoặc tên húy"],
   ["birthplace", "Nơi sinh"],
@@ -251,7 +252,11 @@ export function PersonForm({
                   name={key}
                   defaultValue={person?.[key] ?? ""}
                   maxLength={
-                    key === "nickname" || key === "alternate_name" ? 150 : 2000
+                    key === "saint_name" ||
+                    key === "nickname" ||
+                    key === "alternate_name"
+                      ? 150
+                      : 2000
                   }
                 />
               </label>

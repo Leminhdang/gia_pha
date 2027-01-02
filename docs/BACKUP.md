@@ -4,7 +4,7 @@
 
 - **JSON v1** chứa hồ sơ đang hiển thị, quan hệ cha mẹ – con và liên kết gia đình. Người nhập cần xem trước, đối chiếu hồ sơ trùng, chọn hồ sơ có sẵn nếu muốn và xác nhận. Cơ sở dữ liệu nhập tất cả trong một giao dịch.
 - **Bản lưu trữ đầy đủ JSON v1** dành cho chủ gia phả, bao gồm hồ sơ đã xóa, chi họ, liên hệ riêng, quan hệ, lịch, tư liệu, nguồn và nhật ký. Tệp ảnh/PDF và tài khoản Supabase cần sao lưu theo quy trình vận hành. Giao diện nhập hỗ trợ bản JSON phả hệ.
-- **CSV** hỗ trợ các cột `full_name,gender,living_status,birth_year,death_year,hometown`. Cột tên là bắt buộc. Dùng mã `male,female,unknown` và `living,deceased,unknown`. Giá trị có thể bị thêm dấu nháy đầu khi xuất nếu phần mềm bảng tính có thể hiểu thành công thức.
+- **CSV** hỗ trợ các cột `full_name,saint_name,gender,living_status,birth_year,death_year,hometown`. Cột tên là bắt buộc. Dùng mã `male,female,unknown` và `living,deceased,unknown`. Giá trị có thể bị thêm dấu nháy đầu khi xuất nếu phần mềm bảng tính có thể hiểu thành công thức.
 - **GEDCOM 5.5.1, UTF-8** hỗ trợ người, giới tính, thông tin ngày sinh/mất cơ bản, gia đình, ly hôn và cạnh con ruột. GEDCOM đang giới hạn ở bản ghi cơ bản; nguồn dẫn, âm lịch, quyền riêng tư, tác phẩm, vật đính kèm, trường tùy chỉnh, nhận nuôi, người giám hộ và khoảng ngày không được trao đổi đầy đủ. Dùng JSON v1 để giữ loại cạnh.
 - **SVG/PNG/PDF** là bản trực quan. SVG thích hợp để in cây lớn. PNG/PDF dùng ảnh được giới hạn kích thước để tránh vượt bộ nhớ trình duyệt.
 

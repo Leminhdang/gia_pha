@@ -1340,6 +1340,7 @@ pre {
 }
 .flow-card {
   --card-accent: var(--male);
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -1402,6 +1403,19 @@ pre {
 .flow-meta {
   font-size: 11px;
 }
+.flow-info small {
+  display: block;
+  line-height: 1.25;
+}
+.flow-saint {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+}
 .flow-meta {
   display: flex;
   align-items: center;
@@ -1438,8 +1452,33 @@ pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.flow-meta > small {
-  margin-left: auto;
+.flow-deceased {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+}
+.flow-deceased svg,
+.legend-cross {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.legend-cross {
+  width: 16px;
+  height: 16px;
+  color: var(--ink);
 }
 .union-dot {
   width: 10px;

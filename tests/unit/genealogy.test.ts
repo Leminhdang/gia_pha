@@ -8,7 +8,7 @@ import {
 } from "@/lib/genealogy/graph";
 import { layoutFamily } from "@/lib/genealogy/layout";
 import { fitLabel, fitName } from "@/lib/genealogy/card-name";
-import { graphSvg } from "@/lib/genealogy/export-graph";
+import { graphSvg, latinCrossPath } from "@/lib/genealogy/export-graph";
 import { dateAt, fromLunar, lunarDate, upcoming } from "@/lib/lunar";
 import {
   exportCsv,
@@ -172,6 +172,33 @@ describe("Tên trên thẻ thành viên", () => {
     const { svg } = graphSvg("Thử", layoutFamily(people, [], [], false), false);
     const lines = [...svg.matchAll(/<tspan[^>]*>([^<]*)</g)].map((m) => m[1]);
     expect(lines.join(" ")).toBe(long);
+  });
+  it("xuất tên thánh phía trên họ tên khi có", () => {
+    const svgFor = (saint_name: string | null) =>
+      graphSvg(
+        "Thử",
+        layoutFamily([{ ...demo.people[0], saint_name }], [], [], false),
+        false,
+      ).svg;
+    const svg = svgFor("Giuse & Maria");
+    expect(svg).toContain(">Giuse &amp; Maria</text>");
+    expect(svg.indexOf("Giuse")).toBeLessThan(
+      svg.indexOf(demo.people[0].full_name),
+    );
+    expect(svgFor(null).match(/<text/g)).toHaveLength(
+      svg.match(/<text/g)!.length - 1,
+    );
+  });
+  it("chỉ đánh dấu Thánh Giá cho người đã mất khi xuất SVG", () => {
+    const svgFor = (living_status: "living" | "deceased" | "unknown") =>
+      graphSvg(
+        "Thử",
+        layoutFamily([{ ...demo.people[0], living_status }], [], [], false),
+        false,
+      ).svg;
+    expect(svgFor("deceased")).toContain(latinCrossPath);
+    expect(svgFor("living")).not.toContain(latinCrossPath);
+    expect(svgFor("unknown")).not.toContain(latinCrossPath);
   });
 });
 describe("Lịch âm Việt Nam", () => {

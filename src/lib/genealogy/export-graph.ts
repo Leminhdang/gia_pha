@@ -1,6 +1,8 @@
 import type { layoutFamily } from "./layout";
 import { fitLabel, fitName } from "./card-name";
 import { life } from "@/components/common";
+/** A Latin cross in a 24 × 24 box, marking members who have died. */
+export const latinCrossPath = "M12 4V20M7 9H17";
 type Layout = ReturnType<typeof layoutFamily>;
 const esc = (str: string) =>
   str.replace(
@@ -73,13 +75,23 @@ export function graphSvg(name: string, layout: Layout, horizontal: boolean) {
         genderColors[b.person.gender] ?? genderColors.unknown;
       const { font, lines } = fitName(b.person.full_name, b.width - 32);
       const step = font * 1.3;
+      const saint = b.person.saint_name?.trim() ?? "";
+      // The saint's name takes the top line, so the full name starts lower.
+      const top = saint ? 36 : 28;
+      const saintLine = saint
+        ? `<text x="18" y="20" fill="#172c22" font-size="11">${esc(saint.length > 30 ? saint.slice(0, 29) + "…" : saint)}</text>`
+        : "";
       const title = lines
         .map(
           (line, i) =>
-            `<tspan x="18" y="${(28 + i * step).toFixed(1)}">${esc(line)}</tspan>`,
+            `<tspan x="18" y="${(top + i * step).toFixed(1)}">${esc(line)}</tspan>`,
         )
         .join("");
-      return `<g transform="translate(${b.x},${b.y})"><rect width="${b.width}" height="${b.height}" rx="12" fill="${fill}" stroke="${accent}" stroke-width="1.5"/><rect width="6" height="${b.height}" rx="3" fill="${accent}"/><text fill="#172c22" font-size="${font}" font-weight="bold">${title}</text><text x="18" y="${b.height - 14}" fill="#172c22" font-size="12">${esc(life(b.person))}</text></g>`;
+      const cross =
+        b.person.living_status === "deceased"
+          ? `<g transform="translate(${b.width - 16} -8)"><circle cx="12" cy="12" r="12" fill="#172c22" stroke="#fffdf7" stroke-width="2"/><path d="${latinCrossPath}" fill="none" stroke="#fffdf7" stroke-width="2.5" stroke-linecap="round"/></g>`
+          : "";
+      return `<g transform="translate(${b.x},${b.y})"><rect width="${b.width}" height="${b.height}" rx="12" fill="${fill}" stroke="${accent}" stroke-width="1.5"/><rect width="6" height="${b.height}" rx="3" fill="${accent}"/>${saintLine}<text fill="#172c22" font-size="${font}" font-weight="bold">${title}</text><text x="18" y="${b.height - 14}" fill="#172c22" font-size="12">${esc(life(b.person))}</text>${cross}</g>`;
     })
     .join("");
   return {

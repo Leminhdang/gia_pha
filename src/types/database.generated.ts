@@ -408,6 +408,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
+          saint_name: string | null;
         };
         Insert: {
           id?: string;
@@ -442,6 +443,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           deleted_at?: string | null;
+          saint_name?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Row"]>;
         Relationships: [

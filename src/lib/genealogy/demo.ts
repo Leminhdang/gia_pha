@@ -69,6 +69,7 @@ const people: Person[] = names.map((name, i) => {
     death_date_precision: generation < 3 ? "year" : "unknown",
     branch_id: generation === 1 ? null : "chi-" + (i % 3),
     avatar_path: null,
+    saint_name: null,
     nickname: null,
     alternate_name: null,
     birthplace: null,
